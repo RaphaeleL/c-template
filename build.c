@@ -93,9 +93,6 @@ int main(int argc, char** argv) {
     init_logger(LOG_INFO, false, true);
     auto_rebuild_plus("build.c", "build.h");
 
-    mkdir_if_not_exists("logs");
-    init_logger_logfile("logs/build_%s.log", DATE);
-
     const char *target = "bin/project";
     const char *source_files[][2] = {
         {"src/project.c", "out/project.o"},
