@@ -1,0 +1,403 @@
+## build.h
+
+Single-header utilities for C. Pragmatic. Portable. No nonsense.
+
+- **Logger** with levels, colors, timestamps.
+- **ANSI color support** with macros for foreground/background colors, text attributes, 256-color, and RGB truecolor.
+- **CLI arg parser** with simple long/short flags.
+- **Dynamic array macros** (`grow`, `push`, etc.).
+- **HashMap** for string keys to pointer values.
+- **File ops** (mkdir, copy files/dirs, read/write files, list dirs).
+- **High-resolution timers** for precise benchmarking and timing.
+- **No-build helpers**: rebuild self when sources change, run simple builds.
+- **Unit test harness** with minimal macros.
+- **Temporary allocator** for short-lived allocations without manual cleanup.
+- **Path utilities** for common path manipulations.
+- **String utilities** for common string operations (trim, split, join, replace, etc.).
+- **Improved command execution** using fork/exec (POSIX) or CreateProcess (Windows).
+
+Supported: Linux, macOS, Windows. It's as fast as [GNU Make](https://www.gnu.org/software/make/).
+
+### Install
+
+Drop `build.h` into your project.
+
+```bash
+wget https://raw.githubusercontent.com/RaphaeleL/build.h/refs/heads/main/build.h
+```
+
+In exactly one `.c` file, before including `build.h`, define `QOL_IMPLEMENTATION`. Optionally define `QOL_STRIP_PREFIX` to remove the `qol_` prefix from public names.
+
+```c
+#define QOL_IMPLEMENTATION
+#define QOL_STRIP_PREFIX
+#include "./build.h"
+```
+
+### Quick start: tiny build script
+
+This `build.c` recompiles itself when it changes and builds `main.c` to `./main`.
+
+```c
+#define QOL_IMPLEMENTATION
+#define QOL_STRIP_PREFIX
+#include "./build.h"
+
+int main(void) {
+    auto_rebuild(__FILE__);
+
+    Cmd b = default_c_build("main.c", "main");
+    push(&b, "-Wall", "-Wextra");  // add compiler flags using variadic push
+    if (!run(&b)) {  // auto-releases on success or failure
+        return EXIT_FAILURE;
+    }
+
+    return EXIT_SUCCESS;
+}
+```
+
+Compile and run:
+
+```bash
+cc -o build build.c && ./build
+```
+
+### No-build helpers (what actually runs)
+
+- **`default_c_build(source, output)`**: returns a `QOL_Cmd` (dynamic array) with platform defaults: `[compiler, flags, source, "-o", output]`.
+- **`run(&cmd)`** or **`run(&cmd, .procs=&procs)`**: builds only if `source` is newer than `output` (extracts source/output from command array). Uses fork/exec (POSIX) or CreateProcess (Windows). Supports both sync and async execution.
+- **`run_always(&cmd)`** or **`run_always(&cmd, .procs=&procs)`**: always build (no timestamp check). Also uses proper process execution. Supports both sync and async execution.
+- **`proc_wait(proc)`**: wait for an async process to complete. Returns `true` on success, `false` on failure.
+- **`procs_wait(&procs)`**: wait for all processes in a `Procs` array to complete. Returns `true` if all succeed, `false` otherwise.
+- **`auto_rebuild(src)`**: if `src` changed, rebuild current binary, then re-exec it.
+- **`auto_rebuild_plus(src, ...)`**: like above but also checks additional dependency paths (variadic, terminated with `NULL`; macro appends the terminator for you).
+- **`needs_rebuild(output_path, input_paths, count)`**: check if rebuild is needed by comparing timestamps. Returns `1` if rebuild needed, `0` if up-to-date, `-1` on error. Handles multiple input files.
+- **`needs_rebuild1(output_path, input_path)`**: convenience wrapper for single input file.
+
+#### Async execution
+
+Both `run()` and `run_always()` support asynchronous execution. By default, they run synchronously (wait for completion), maintaining backward compatibility. To enable async mode, set the `async` field on the command and pass a `Procs` array using designated initializer syntax:
+
+```c
+// Sync mode (default, backward compatible)
+Cmd cmd = default_c_build("main.c", "main");
+if (!run(&cmd)) {  // waits for completion
+    return EXIT_FAILURE;
+}
+
+// Async mode - run multiple builds in parallel
+Procs procs = {0};
+
+Cmd build1 = default_c_build("file1.c", "file1");
+build1.async = true;
+run_always(&build1, .procs=&procs);  // process handle automatically added to procs
+
+Cmd build2 = default_c_build("file2.c", "file2");
+build2.async = true;
+run_always(&build2, .procs=&procs);  // process handle automatically added to procs
+
+// Do other work while builds run...
+
+// Wait for all builds to complete
+if (!procs_wait(&procs)) {
+    return EXIT_FAILURE;
+}
+```
+
+**Notes:**
+- Use designated initializer syntax: `run(&cmd, .procs=&procs)` to track async processes
+- The `procs` parameter is optional - omit it for sync mode or when you don't need to track processes
+- When `async=true` and `procs` is provided, process handles are automatically added to the `procs` array
+- Use `procs_wait(&procs)` to wait for all tracked processes to complete
+- Cross-platform compatible: uses `CreateProcess`/`WaitForSingleObject` on Windows, `fork`/`execvp`/`waitpid` on Unix
+
+`QOL_Cmd` is a dynamic array structure (`data`, `len`, `cap`) - use the dynamic array macros (`push`, `release`, etc.) to build commands:
+
+```c
+Cmd cfg = default_c_build("main.c", "main");
+push(&cfg, "-Wall", "-Wextra", "-Iinclude");  // variadic push: add multiple flags at once
+if (!run(&cfg)) {  // auto-releases on success or failure
+    return EXIT_FAILURE;
+}
+// Note: use run_always(&cfg) if you need to keep the command after building
+```
+
+Or build from scratch:
+
+```c
+Cmd cmd = {0};
+push(&cmd, "cc", "-Wall", "-Wextra");  // variadic push for compiler and flags
+push(&cmd, "main.c", "-o", "main");
+run_always(&cmd);  // or run_always(&cmd, .procs=&procs) for async
+release(&cmd);
+```
+
+### Logger
+
+```c
+init_logger(LOG_DIAG, /*color*/true, /*time*/true);
+debug("debug: %d\n", 1);
+info("info\n");
+warn("warning\n");
+error("fatal error message\n");  // exits
+```
+
+Levels: `LOG_DIAG`, `LOG_INFO`, `LOG_EXEC`, `LOG_HINT`, `LOG_WARN`, `LOG_ERRO` (exit), `LOG_DEAD` (abort).
+
+### ANSI Colors
+
+`build.h` provides comprehensive ANSI color support for terminal output. All color codes are available as macros that you can use directly in your code.
+
+**Basic colors:**
+
+```c
+printf("%sRed text%s\n", QOL_FG_RED, QOL_RESET);
+printf("%sGreen background%s\n", QOL_BG_GREEN, QOL_RESET);
+```
+
+**Available macros:**
+
+- Reset
+- Text attributes
+- Foreground colors
+- Bright foreground
+- Background colors
+- Bright background
+- 256-color support
+- Truecolor/RGB
+
+**Windows support:**
+
+On Windows, call `QOL_enable_ansi()` once at program startup to enable ANSI color support in the console:
+
+```c
+#define QOL_IMPLEMENTATION
+#include "./build.h"
+
+int main(void) {
+    QOL_enable_ansi();  // Enable ANSI colors on Windows
+    printf("%sHello, colored world!%s\n", QOL_FG_GREEN, QOL_RESET);
+    return 0;
+}
+```
+
+On Linux and macOS, ANSI colors work automatically in terminals that support them.
+
+### CLI argument parser
+
+```c
+init_argparser(argc, argv);
+add_argument("--threads", "4", "worker threads");
+add_argument("--help", NULL, "show help");
+arg_t *thr = get_argument("--threads");
+info("threads = %s\n", thr ? thr->value : "");
+```
+
+- Long flags: `--flag [value]`
+- Short flags: `-f [value]` (auto-mapped from the first letter after `--`)
+- `--help` prints usage and exits
+
+### Dynamic array macros
+
+```c
+list(int) a = {0};
+push(&a, 10);              // single value
+push(&a, 20, 30);          // multiple values (variadic)
+push(&a, 40, 50, 60, 70);  // any number of values
+info("len=%zu cap=%zu back=%d\n", a.len, a.cap, back(&a));
+drop(&a);
+release(&a);
+```
+
+Provided: `grow`, `shrink`, `push` (variadic), `drop`, `dropn`, `resize`, `release`, `back`, `swap`, `list(T)`.
+
+**Note**: `QOL_Cmd` (used by build helpers) is a dynamic array of `const char*` - use these same macros to build commands dynamically.
+
+### HashMap (string keys → pointer values)
+
+```c
+HashMap *hm = hm_create();
+hm_put(hm, (void*)"name", (void*)"Ada");
+void *v = hm_get(hm, (void*)"name");
+info("name=%s\n", (char*)v);
+hm_remove(hm, (void*)"name");
+hm_release(hm);
+```
+
+Notes:
+- Keys are treated as C strings; they are copied into the map.
+- Values are stored as the pointer you pass (the map allocates storage for the pointer, not the pointee). Manage pointee lifetime yourself.
+
+### File operations
+
+```c
+mkdir_if_not_exists("out");
+copy_file("a.txt", "out/a.txt");
+copy_dir_rec("assets", "out/assets");
+String lines = {0};
+read_file("Makefile", &lines);
+for (size_t i = 0; i < lines.len; i++) info("%s\n", lines.data[i]);
+release_string(&lines);
+```
+
+Also: `read_dir(path, filter)`, `write_file(path, data, size)`, `get_file_type(path)`, `delete_file(path)`.
+
+### Path utilities
+
+```c
+const char *name = path_name("/path/to/file.txt");  // returns "file.txt"
+const char *cwd = get_current_dir_temp();           // get current directory (uses temp allocator)
+set_current_dir("subdir");                          // change directory
+rename("old.txt", "new.txt");                       // rename file/directory
+int exists = file_exists("file.txt");               // returns 1 if exists, 0 if not, -1 on error
+```
+
+**Why `get_current_dir_temp()`?** It uses the temporary allocator (see below), so you don't need to free the result. Perfect for short-lived path operations.
+
+### String utilities
+
+```c
+// Check prefix/suffix
+bool starts = str_starts_with("Hello, World!", "Hello");  // true
+bool ends = str_ends_with("Hello, World!", "World!");      // true
+bool contains = str_contains("Hello, World!", "World");    // true
+
+// Case-insensitive comparison
+int cmp = str_icmp("Hello", "HELLO");  // 0 (equal)
+
+// Trim whitespace (in-place)
+char str[] = "   hello   ";
+str_trim(str);      // "hello" (both sides)
+str_ltrim(str);     // "hello   " (left only)
+str_rtrim(str);     // "   hello" (right only)
+
+// Replace substring (returns new string, caller must free)
+char *replaced = str_replace("Hello, World!", "World", "Universe");
+// "Hello, Universe!"
+free(replaced);
+
+// Split string by delimiter
+String parts = {0};
+str_split("apple,banana,cherry", ',', &parts);
+// parts.data[0] = "apple", parts.data[1] = "banana", etc.
+release_string(&parts);
+
+// Join strings with separator
+String fruits = {0};
+push(&fruits, "apple");
+push(&fruits, "banana");
+char *joined = str_join(&fruits, ", ");  // "apple, banana"
+free(joined);
+release_string(&fruits);
+```
+
+Functions:
+- **`str_starts_with(str, prefix)`**: Check if string starts with prefix
+- **`str_ends_with(str, suffix)`**: Check if string ends with suffix
+- **`str_trim(str)`**: Trim whitespace from both ends (in-place)
+- **`str_ltrim(str)`**: Trim whitespace from left (in-place)
+- **`str_rtrim(str)`**: Trim whitespace from right (in-place)
+- **`str_replace(str, old_sub, new_sub)`**: Replace all occurrences (returns new string)
+- **`str_split(str, delimiter, result)`**: Split string into `QOL_String` array
+- **`str_join(strings, separator)`**: Join `QOL_String` array with separator (returns new string)
+- **`str_contains(str, substring)`**: Check if string contains substring
+- **`str_icmp(str1, str2)`**: Case-insensitive string comparison
+
+### Temporary allocator
+
+A simple arena-style allocator for short-lived allocations. **Why use it?** No manual `free()` calls needed - perfect for temporary strings, formatted output, and path manipulations that only live for a function call or two.
+
+```c
+temp_reset(); // start fresh
+char *str1 = temp_strdup("hello");
+char *str2 = temp_sprintf("value: %d", 42);
+info("%s %s\n", str1, str2); // use them
+// No cleanup needed - temp_reset() frees everything
+
+// Checkpoint system for nested scopes
+size_t checkpoint = temp_save();
+char *temp = temp_strdup("will be freed");
+temp_rewind(checkpoint); // frees everything after checkpoint
+// 'temp' is now invalid, but earlier allocations remain
+```
+
+Functions:
+- **`temp_strdup(cstr)`**: duplicate a string
+- **`temp_alloc(size)`**: allocate raw memory
+- **`temp_sprintf(format, ...)`**: formatted string allocation
+- **`temp_reset()`**: free all temp memory
+- **`temp_save()`**: save checkpoint
+- **`temp_rewind(checkpoint)`**: free memory back to checkpoint
+
+**Use cases:**
+- Building temporary file paths: `temp_sprintf("%s/%s", dir, filename)`
+- Formatting error messages without worrying about cleanup
+- Path manipulations in functions that don't need to return allocated strings
+- Any short-lived string operations where manual memory management is annoying
+
+**Important:** The temporary allocator is an *arena allocator* - it doesn't actually "free" memory in the traditional sense. When you call `temp_reset()` or `temp_rewind()`, the memory is marked as reusable, but the data isn't erased. **Pointers become invalid after reset/rewind** - don't use them! The data might still appear to be there until overwritten, but accessing it is undefined behavior.
+
+The allocator uses a fixed-size buffer (8MB by default, configurable via `QOL_TEMP_CAPACITY`). If you need more, increase the capacity or use regular `malloc()`/`free()`.
+
+### High-resolution timers
+
+```c
+Timer t = {0};
+timer_start(&t);
+
+// ... do work ...
+
+double elapsed_sec = timer_elapsed(&t);
+double elapsed_ms = timer_elapsed_ms(&t);
+double elapsed_us = timer_elapsed_us(&t);
+uint64_t elapsed_ns = timer_elapsed_ns(&t);
+
+timer_reset(&t);  // restart from now
+```
+
+Functions: `timer_start`, `timer_elapsed` (seconds), `timer_elapsed_ms`, `timer_elapsed_us`, `timer_elapsed_ns`, `timer_reset`.
+
+Uses platform-specific high-resolution clocks:
+- Windows: `QueryPerformanceCounter` / `QueryPerformanceFrequency`
+- Linux/macOS: `clock_gettime(CLOCK_MONOTONIC)`
+
+### Unit testing
+
+```c
+TEST(sample) {
+    TEST_EQ(2+2, 4, "math");
+}
+
+int main(void) {
+    return test_run_all();
+}
+```
+
+Macros: `TEST`, `TEST_ASSERT`, `TEST_EQ`, `TEST_NEQ`, `TEST_STREQ`, `TEST_STRNEQ`, `TEST_TRUTHY`, `TEST_FALSY`.
+
+### Prefix stripping
+
+Define `QOL_STRIP_PREFIX` to use short names (e.g., `info` instead of `qol_info`, `Cmd` instead of `QOL_Cmd`). See the bottom of `build.h` for the full mapping.
+
+### Platform notes
+
+- Linux/macOS: uses `pthread`, `dirent`, `fork`/`execvp`/`waitpid`, `stat`, `unlink`, `clock_gettime` where needed.
+- Windows: uses WinAPI (`CreateProcess`, `WaitForSingleObject`, `GetExitCodeProcess`, `FindFirstFile`, `_mkdir`, `DeleteFile`, `QueryPerformanceCounter`).
+- Async execution is fully cross-platform: Windows uses process handles (`HANDLE`), Unix uses process IDs (`pid_t`).
+
+### FAQ
+
+- Why a single header? Easier drop-in, no build system glue.
+- Can I use this only for logging/arrays/etc.? Yes. `auto_rebuild` and friends are optional.
+- Thread safety? The logger has process-global settings; other parts are not thread-safe.
+
+### Roadmap
+
+> Check out the `changelog/` Directory for the Version History.
+
+- Finished: Logger, No-build, Dynamic arrays, Helpers, CLI parser, File ops, HashMap, Unit test runner, High-res timers, Temporary allocator, Path utilities, String utilities, Improved command execution (fork/exec), Windows error handling.
+- Planned: queue/stack macros, ring buffer, linked list, easier parallel builds.
+
+### License
+
+MIT. See `LICENSE`.
