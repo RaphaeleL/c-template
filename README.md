@@ -4,7 +4,6 @@ This is a template C project that uses the [build.h](https://github.com/Raphaele
 
 ```bash
 cc -o build build.c   # Compile the build tool
-./build project       # Use the build tool to build the project 
+./build project       # Use the build tool to build the project
 ./bin/project --help  # Run the built project
 ```
-
