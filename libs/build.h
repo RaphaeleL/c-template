@@ -12,10 +12,10 @@
 
     ----------------------------------------------------------------------------
     Created : 02 Oct 2025
-    Changed : 16 Dez 2025
-    Author  : Raphaele Salvatore Licciardo
-    License : MIT (see LICENSE for details)
-    Version : 0.0.1
+    Changed : 21 Dez 2025
+    Author  : Raphaele Salvatore Licciardo, M.Sc.
+    License : MIT
+    Version : 0.0.2
     ----------------------------------------------------------------------------
 
     Quick Example: Auto Rebuild the Build System
@@ -78,11 +78,12 @@
     Changelog:
 
       v0.0.1 (08.12.2025) - Initial release
-      v0.0.2 (dd.mm.yyyy) - Several Fixes (prevent buffer overflow & memory
-                                           leak & inconsistent state on after
-                                           failures, easier error handling)
-                          - New Features (String Utilities)
-                          - Refactor (Rename the log levels and redefine their
+      v0.0.2 (21.12.2025) - Several Fixes (prevent buffer overflow & memory 
+                                           leak & inconsistent state on after 
+                                           failures, easier error handling, 
+                                           logfile newline doubled)
+                          - New Features (String Utilities, Date, Datetime)
+                          - Refactor (Rename the log levels and redefine their 
                                       behavior)
 
     ----------------------------------------------------------------------------
@@ -113,7 +114,7 @@
 #define QOL_BUILD_H
 
 // Check for C++ compilation and use C linkage for compatibility
-#ifdef __cplusplus
+#ifdef __cplusplus 
     extern "C" {
 #endif // __cplusplus
 
@@ -3690,8 +3691,8 @@ void qol_timer_reset(QOL_Timer *timer);
     #define BG_BWHITE               QOL_BG_BWHITE
     #define FG256(n)                QOL_FG256(n)
     #define BG256(n)                QOL_BG256(n)
-    #define FG_RGB(r,g,b)           QOL_FG_RGB(r,g,b)
-    #define BG_RGB(r,g,b)           QOL_BG_RGB(r,g,b)
+    #define FG_RGB(r,g,b)           QOL_FG_RGB(r,g,b) 
+    #define BG_RGB(r,g,b)           QOL_BG_RGB(r,g,b) 
 
 #endif // QOL_STRIP_PREFIX
 
