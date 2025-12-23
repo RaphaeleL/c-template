@@ -61,6 +61,13 @@ int project(const char *target, const char *source_files[][2], size_t num_files)
     return EXIT_SUCCESS;
 }
 
+int precommit() {
+    // TODO: make sure pre-commit is installed
+    push(&cmd, "pre-commit", "run", "--all-files");
+    if (!run_always(&cmd)) return EXIT_FAILURE;
+    return EXIT_SUCCESS;
+}
+
 int test() {
     return test_run_all();
     return EXIT_SUCCESS;
@@ -84,6 +91,7 @@ int usage(const char *prog_name) {
     erro("  project      Build the project binary\n");
     erro("  test         Run all tests\n");
     erro("  size         Calculate the size of the source code\n");
+    erro("  precommit    Run pre-commit hooks\n");
     erro("  clean        Remove all build artifacts\n");
     erro("  purge        Remove everything\n");
     return EXIT_FAILURE;
@@ -107,6 +115,7 @@ int main(int argc, char** argv) {
     if (strcmp(flag, "purge") == 0)   return purge();
     if (strcmp(flag, "size") == 0)    return size();
     if (strcmp(flag, "test") == 0)    return test();
+    if (strcmp(flag, "precommit") == 0)  return precommit();
     if (strcmp(flag, "project") == 0) return project(target, source_files, ARRAY_LEN(source_files));
 
     return EXIT_SUCCESS;
