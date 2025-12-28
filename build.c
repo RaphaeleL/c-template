@@ -59,22 +59,40 @@ int compile() {
         if (!str_ends_with(source_files.data[i], ".c")) continue;
         char* temp = str_replace(source_files.data[i], ".c", ".o");
         char* new_path = str_replace(temp, src_folder, out_folder);
-        if (!temp || !new_path) continue;
+        if (!temp || !new_path) {
+            if (temp) free((void*)temp);
+            if (new_path) free((void*)new_path);
+            continue;
+        }
 
         push(&cmd, "cc", "-c", source_files.data[i]);
         push(&cmd, "-std=gnu11", "-O2", "-g");
         push(&cmd, "-Wall", "-Wextra", "-Wno-unused-function");
         push(&cmd, "-o", new_path);
-        if (!run(&cmd)) return EXIT_FAILURE;
+        if (!run(&cmd)) {
+            free((void*)temp);
+            free((void*)new_path);
+            release_string(&source_files);
+            release_string(&files);
+            return EXIT_FAILURE;
+        }
+        free((void*)temp);
+        // Don't free new_path here - files array will take ownership
         push(&files, new_path);
     }
+
+    release_string(&source_files);
 
     push(&cmd, "cc", "-std=gnu11", "-Wall", "-Wextra", "-O2", "-g");
     for (size_t i = 0; i < files.len; i++) push(&cmd, files.data[i]);
     push(&cmd, "-lm", "-o", target);
 
-    if (!run_always(&cmd)) return EXIT_FAILURE;
+    if (!run_always(&cmd)) {
+        release_string(&files);
+        return EXIT_FAILURE;
+    }
 
+    release_string(&files);
     hint("Built `%s` successfully.\n", target);
 
     return EXIT_SUCCESS;
