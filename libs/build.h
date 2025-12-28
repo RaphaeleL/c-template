@@ -78,18 +78,18 @@
     Changelog:
 
       0.0.1 - 08.12.2025
-        - Initial release 
+        - Initial release
 
       0.0.2 - 21.12.2025
-        - prevent buffer overflow 
-        - prevent memory leak 
+        - prevent buffer overflow
+        - prevent memory leak
         - prevent inconsistent state after several failures
         - improve the error handling
         - readability in logfile
         - add string utilities, date and datetime
         - rename the log levels and redefine their behavior
 
-      0.0.3 - wip 
+      0.0.3 - wip
         - overall thread safety improvements
         - make qol_read_dir() saving full paths
         - add qol_read_dir_recursive() to read dirs recursively
@@ -2050,9 +2050,9 @@ void qol_timer_reset(QOL_Timer *timer);
     static void qol_cmd_log(QOL_Cmd* cmd) {
         if (!cmd || !cmd->data || cmd->len == 0) return;
 
-        // TODO: instead of printing the full command every time, only print a short variant? Basically this 
+        // TODO: instead of printing the full command every time, only print a short variant? Basically this
         //       `cc -O3 -Wall -Wextra -I./libs/raylib-5.5_macos/include -c main.c -o out/main.o`
-        //       would be transformed into something like `cc ... -c main.c -o out/main.o` or more UNIX 
+        //       would be transformed into something like `cc ... -c main.c -o out/main.o` or more UNIX
         //       Makefile like into `CC main.c`.
 
         char command[QOL_EXEC_BUFFER_SIZE] = {0};
