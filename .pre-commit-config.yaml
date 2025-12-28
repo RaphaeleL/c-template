@@ -16,23 +16,23 @@ repos:
   #     - id: clang-tidy
 
   # Custom hooks for building and testing the project
-  # - repo: local 
+  # - repo: local
   #   hooks:
   #     - id: compile_the_build_tool
-  #       name: compile the build tool 
-  #       entry: cc -o build build.c 
+  #       name: compile the build tool
+  #       entry: cc -o build build.c
   #       language: system
   #       always_run: true
   #       pass_filenames: false
-  #     - id: unittests 
+  #     - id: unittests
   #       name: unittests
-  #       entry: ./build test 
+  #       entry: ./build test
   #       language: system
   #       always_run: true
   #       pass_filenames: false
-  #     - id: compile_the_project 
-  #       name: compile the project 
-  #       entry: ./build project 
+  #     - id: compile_the_project
+  #       name: compile the project
+  #       entry: ./build project
   #       language: system
   #       always_run: true
   #       pass_filenames: false

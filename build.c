@@ -2,7 +2,15 @@
 #define QOL_STRIP_PREFIX
 #include "./libs/build.h"
 
-#include "test/test_foo.h"
+#include "test/test_foo.h"           // NOTE: 'test_foo.h' is just an example file, should be renamed
+
+#define project       "project"      // NOTE: rename 'project' to your actual project's name
+#define target        "bin/project"  // NOTE: rename 'project' to your actual project's name
+#define src_folder    "src"
+#define header_folder "includes"
+#define out_folder    "out"
+#define bin_folder    "bin"
+#define log_folder    "logs"
 
 Cmd cmd = {0};
 
@@ -13,8 +21,8 @@ int size() {
 
     size_t total_size = 0;
 
-    if (!get_files_in_dir("src", &sfiles))      return EXIT_FAILURE;
-    if (!get_files_in_dir("includes", &ifiles)) return EXIT_FAILURE;
+    if (!read_dir_recursive(src_folder, &sfiles))    return EXIT_FAILURE;
+    if (!read_dir_recursive(header_folder, &ifiles)) return EXIT_FAILURE;
 
     for (size_t i = 0; i < sfiles.len; i++) {
         read_file(sfiles.data[i], &str);
@@ -38,20 +46,31 @@ int size() {
     return EXIT_SUCCESS;
 }
 
-int project(const char *target, const char *source_files[][2], size_t num_files) {
-    mkdir_if_not_exists("out");
-    mkdir_if_not_exists("bin");
+int compile() {
+    mkdir_if_not_exists(out_folder);
+    mkdir_if_not_exists(bin_folder);
+    String source_files = {0};
+    String files = {0};
 
-    for (size_t i = 0; i < num_files; i++) {
-        push(&cmd, "cc", "-c", source_files[i][0]);
+    if (!read_dir_recursive(src_folder, &source_files)) return EXIT_FAILURE;
+
+    for (size_t i = 0; i < source_files.len; i++) {
+
+        if (!str_ends_with(source_files.data[i], ".c")) continue;
+        char* temp = str_replace(source_files.data[i], ".c", ".o");
+        char* new_path = str_replace(temp, src_folder, out_folder);
+        if (!temp || !new_path) continue;
+
+        push(&cmd, "cc", "-c", source_files.data[i]);
         push(&cmd, "-std=gnu11", "-O2", "-g");
         push(&cmd, "-Wall", "-Wextra", "-Wno-unused-function");
-        push(&cmd, "-o", source_files[i][1]);
+        push(&cmd, "-o", new_path);
         if (!run(&cmd)) return EXIT_FAILURE;
+        push(&files, new_path);
     }
 
     push(&cmd, "cc", "-std=gnu11", "-Wall", "-Wextra", "-O2", "-g");
-    for (size_t i = 0; i < num_files; i++) push(&cmd, source_files[i][1]);
+    for (size_t i = 0; i < files.len; i++) push(&cmd, files.data[i]);
     push(&cmd, "-lm", "-o", target);
 
     if (!run_always(&cmd)) return EXIT_FAILURE;
@@ -74,49 +93,43 @@ int test() {
 }
 
 int clean() {
-    if (!delete_dir("out")) return EXIT_FAILURE;
-    if (!delete_dir("bin")) return EXIT_FAILURE;
+    if (!delete_dir(out_folder)) return EXIT_FAILURE;
+    if (!delete_dir(bin_folder)) return EXIT_FAILURE;
     return EXIT_SUCCESS;
 }
 
 int purge() {
     if (!clean()) return EXIT_FAILURE;
-    if (!delete_dir("logs")) return EXIT_FAILURE;
+    if (!delete_dir(log_folder)) return EXIT_FAILURE;
     return EXIT_SUCCESS;
 }
 
 int usage(const char *prog_name) {
     erro("Usage: %s <command>\n", prog_name);
     erro("Commands:\n");
-    erro("  project      Build the project binary\n");
-    erro("  test         Run all tests\n");
-    erro("  size         Calculate the size of the source code\n");
-    erro("  precommit    Run pre-commit hooks\n");
-    erro("  clean        Remove all build artifacts\n");
-    erro("  purge        Remove everything\n");
+    erro("  "BOLD"%s"RESET" - Build the project binary\n", project);
+    erro("  "BOLD"test"RESET" - Run all tests\n");
+    erro("  "BOLD"size"RESET" - Calculate the size of the source code\n");
+    erro("  "BOLD"clean"RESET" - Remove all build artifacts\n");
+    erro("  "BOLD"purge"RESET" - Remove everything\n");
+    erro("  "BOLD"precommit"RESET" - Run pre-commit hooks\n");
     return EXIT_FAILURE;
 }
 
 int main(int argc, char** argv) {
     init_logger(LOG_INFO, false, true);
-    auto_rebuild_plus("build.c", "build.h");
-
-    const char *target = "bin/project";
-    const char *source_files[][2] = {
-        {"src/project.c", "out/project.o"},
-        // NOTE: add more source files here as needed
-    };
+    auto_rebuild(__FILE__);
 
     const char *prog_name = shift(argc, argv);
     if (argc == 0) return usage(prog_name);
 
     const char *flag = shift(argc, argv);
-    if (strcmp(flag, "clean") == 0)   return clean();
-    if (strcmp(flag, "purge") == 0)   return purge();
-    if (strcmp(flag, "size") == 0)    return size();
-    if (strcmp(flag, "test") == 0)    return test();
-    if (strcmp(flag, "precommit") == 0)  return precommit();
-    if (strcmp(flag, "project") == 0) return project(target, source_files, ARRAY_LEN(source_files));
+    if (strcmp(flag, "clean") == 0)     return clean();
+    if (strcmp(flag, "purge") == 0)     return purge();
+    if (strcmp(flag, "size") == 0)      return size();
+    if (strcmp(flag, "test") == 0)      return test();
+    if (strcmp(flag, "precommit") == 0) return precommit();
+    if (strcmp(flag, project) == 0)     return compile();
 
     return EXIT_SUCCESS;
 }
