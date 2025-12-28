@@ -77,7 +77,6 @@ int compile() {
             return EXIT_FAILURE;
         }
         free((void*)temp);
-        // Don't free new_path here - files array will take ownership
         push(&files, new_path);
     }
 
@@ -99,7 +98,9 @@ int compile() {
 }
 
 int precommit() {
-    // TODO: make sure pre-commit is installed
+    bool precommit_not_installed = false; // TODO: implement a proper check for pre-commit installation
+    if (precommit_not_installed) dead("pre-commit is not installed.\n");
+
     push(&cmd, "pre-commit", "run", "--all-files");
     if (!run_always(&cmd)) return EXIT_FAILURE;
     return EXIT_SUCCESS;
