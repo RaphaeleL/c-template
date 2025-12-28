@@ -107,7 +107,7 @@ int precommit() {
 }
 
 int test() {
-    return test_run_all();
+    if (!test_run_all()) return EXIT_FAILURE;
     return EXIT_SUCCESS;
 }
 
