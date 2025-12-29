@@ -67,7 +67,7 @@ int compile() {
 
         push(&cmd, "cc", "-c", source_files.data[i]);
         push(&cmd, "-std=gnu11", "-O2", "-g");
-        push(&cmd, "-Wall", "-Wextra", "-Wno-unused-function");
+        push(&cmd, "-Wall", "-Wextra");
         push(&cmd, "-o", new_path);
         if (!run(&cmd)) {
             free((void*)temp);
