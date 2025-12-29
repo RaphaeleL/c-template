@@ -14,19 +14,17 @@
 
 Cmd cmd = {0};
 
-int size() {
-    String lines = {0};
-    String files = {0};
-
+int size(void) {
     size_t total_size = 0;
-    const char *folders[] = {src_folder, header_folder};
+    const char *folders[] = { src_folder, header_folder };
 
-    // TODO: skip empty lines, line comments, block comments
     for (size_t i = 0; i < ARRAY_LEN(folders); i++) {
+        String files = {0};
         if (!read_dir_recursive(folders[i], &files)) return EXIT_FAILURE;
-        for (size_t i = 0; i < files.len; i++) {
-            read_file(files.data[i], &lines);
-            info("%s: %zu lines\n", files.data[i], lines.len);
+        for (size_t j = 0; j < files.len; j++) {
+            String lines = {0};
+            read_file(files.data[j], &lines);
+            info("%s: %zu lines\n", files.data[j], lines.len);
             total_size += lines.len;
             release_string(&lines);
         }
@@ -34,9 +32,9 @@ int size() {
     }
 
     info("Total size: %zu lines\n", total_size);
-
     return EXIT_SUCCESS;
 }
+
 
 int compile() {
     mkdir_if_not_exists(out_folder);
