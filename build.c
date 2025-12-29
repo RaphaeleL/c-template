@@ -15,33 +15,25 @@
 Cmd cmd = {0};
 
 int size() {
-    String str = {0};
-    String sfiles = {0};
-    String ifiles = {0};
+    String lines = {0};
+    String files = {0};
 
     size_t total_size = 0;
+    const char *folders[] = {src_folder, header_folder};
 
-    if (!read_dir_recursive(src_folder, &sfiles))    return EXIT_FAILURE;
-    if (!read_dir_recursive(header_folder, &ifiles)) return EXIT_FAILURE;
-
-    for (size_t i = 0; i < sfiles.len; i++) {
-        read_file(sfiles.data[i], &str);
-        info("%s: %zu lines\n", sfiles.data[i], str.len);
-        total_size += str.len;
-        release_string(&str);
-    }
-
-    for (size_t i = 0; i < ifiles.len; i++) {
-        read_file(ifiles.data[i], &str);
-        info("%s: %zu lines\n", ifiles.data[i], str.len);
-        total_size += str.len;
-        release_string(&str);
+    // TODO: skip empty lines, line comments, block comments
+    for (size_t i = 0; i < ARRAY_LEN(folders); i++) {
+        if (!read_dir_recursive(folders[i], &files)) return EXIT_FAILURE;
+        for (size_t i = 0; i < files.len; i++) {
+            read_file(files.data[i], &lines);
+            info("%s: %zu lines\n", files.data[i], lines.len);
+            total_size += lines.len;
+            release_string(&lines);
+        }
+        release_string(&files);
     }
 
     info("Total size: %zu lines\n", total_size);
-
-    release_string(&sfiles);
-    release_string(&ifiles);
 
     return EXIT_SUCCESS;
 }
