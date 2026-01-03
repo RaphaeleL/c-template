@@ -17,7 +17,6 @@ Cmd cmd = {0};
 int size(void) {
     size_t total_size = 0;
     const char *folders[] = { src_folder, header_folder };
-
     for (size_t i = 0; i < ARRAY_LEN(folders); i++) {
         String files = {0};
         if (!read_dir_recursive(folders[i], &files)) return EXIT_FAILURE;
@@ -30,11 +29,9 @@ int size(void) {
         }
         release_string(&files);
     }
-
     info("Total size: %zu lines\n", total_size);
     return EXIT_SUCCESS;
 }
-
 
 int compile() {
     mkdir_if_not_exists(out_folder);
@@ -45,7 +42,6 @@ int compile() {
     if (!read_dir_recursive(src_folder, &source_files)) return EXIT_FAILURE;
 
     for (size_t i = 0; i < source_files.len; i++) {
-
         if (!str_ends_with(source_files.data[i], ".c")) continue;
         char* temp = str_replace(source_files.data[i], ".c", ".o");
         char* new_path = str_replace(temp, src_folder, out_folder);
@@ -54,7 +50,6 @@ int compile() {
             if (new_path) free((void*)new_path);
             continue;
         }
-
         push(&cmd, "cc", "-c", source_files.data[i]);
         push(&cmd, "-std=gnu11", "-O2", "-g");
         push(&cmd, "-Wall", "-Wextra");
@@ -75,12 +70,10 @@ int compile() {
     push(&cmd, "cc", "-std=gnu11", "-Wall", "-Wextra", "-O2", "-g");
     for (size_t i = 0; i < files.len; i++) push(&cmd, files.data[i]);
     push(&cmd, "-lm", "-o", target);
-
     if (!run_always(&cmd)) {
         release_string(&files);
         return EXIT_FAILURE;
     }
-
     release_string(&files);
     hint("Built `%s` successfully.\n", target);
 
@@ -90,7 +83,6 @@ int compile() {
 int precommit() {
     bool precommit_not_installed = false; // TODO: implement a proper check for pre-commit installation
     if (precommit_not_installed) dead("pre-commit is not installed.\n");
-
     push(&cmd, "pre-commit", "run", "--all-files");
     if (!run_always(&cmd)) return EXIT_FAILURE;
     return EXIT_SUCCESS;
@@ -130,7 +122,7 @@ int main(int argc, char** argv) {
     auto_rebuild(__FILE__);
 
     const char *prog_name = shift(argc, argv);
-    if (argc == 0) return usage(prog_name);
+    if (argc == 0) return compile();
 
     const char *flag = shift(argc, argv);
     if (strcmp(flag, "clean") == 0)     return clean();
