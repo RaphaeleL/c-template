@@ -2,19 +2,21 @@
 #define QOL_STRIP_PREFIX
 #include "../libs/build.h"
 
-#include "../includes/project.h"
 #include "../includes/constants.h"
+#include "../includes/project.h"
 
-void print_usage(const char *prog_name) {
+void print_usage(const char *prog_name)
+{
     printf("Usage: %s <ARGUMENTS> \n", prog_name);
     printf("\n");
-    printf(BOLD"Example Project.\n"RESET);
+    printf(BOLD "Example Project.\n" RESET);
     printf("\n");
     printf("Options:\n");
     printf("  -h, --help       Show this help message\n");
 }
 
-int main(int argc, char *argv[]) {
+int main(int argc, char *argv[])
+{
     init_logger(QOL_LOG_DIAG, true, true);
 
     mkdir_if_not_exists(log_folder);
