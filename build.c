@@ -14,28 +14,22 @@
 
 Cmd cmd = {0};
 
-int size(void) {
-    size_t total_size = 0;
-    const char *folders[] = { src_folder, header_folder };
-    for (size_t i = 0; i < ARRAY_LEN(folders); i++) {
-        String files = {0};
-        if (!read_dir_recursive(folders[i], &files)) return EXIT_FAILURE;
-        for (size_t j = 0; j < files.len; j++) {
-            String lines = {0};
-            read_file(files.data[j], &lines);
-            info("%s: %zu lines\n", files.data[j], lines.len);
-            total_size += lines.len;
-            release_string(&lines);
-        }
-        release_string(&files);
-    }
-    info("Total size: %zu lines\n", total_size);
-    return EXIT_SUCCESS;
-}
+int main(int argc, char** argv) {
+    init_logger(LOG_INFO, false, true);
+    auto_rebuild(__FILE__);
 
-int compile() {
     mkdir_if_not_exists(out_folder);
     mkdir_if_not_exists(bin_folder);
+
+    // Scripts
+    cmd = default_c_build("scripts/size.c", "out/size");
+    if (!run_always(&cmd)) return EXIT_FAILURE;
+    cmd = default_c_build("scripts/format.c", "out/format");
+    if (!run_always(&cmd)) return EXIT_FAILURE;
+    cmd = default_c_build("scripts/clean.c", "out/clean");
+    if (!run_always(&cmd)) return EXIT_FAILURE;
+    cmd = default_c_build("scripts/tests.c", "out/tests");
+    if (!run_always(&cmd)) return EXIT_FAILURE;
     String source_files = {0};
     String files = {0};
 
@@ -76,61 +70,6 @@ int compile() {
     }
     release_string(&files);
     hint("Built `%s` successfully.\n", target);
-
-    return EXIT_SUCCESS;
-}
-
-int precommit() {
-    bool precommit_not_installed = false; // TODO: implement a proper check for pre-commit installation
-    if (precommit_not_installed) dead("pre-commit is not installed.\n");
-    push(&cmd, "pre-commit", "run", "--all-files");
-    if (!run_always(&cmd)) return EXIT_FAILURE;
-    return EXIT_SUCCESS;
-}
-
-int test() {
-    if (!test_run_all()) return EXIT_FAILURE;
-    return EXIT_SUCCESS;
-}
-
-int clean() {
-    if (!delete_dir(out_folder)) return EXIT_FAILURE;
-    if (!delete_dir(bin_folder)) return EXIT_FAILURE;
-    return EXIT_SUCCESS;
-}
-
-int purge() {
-    if (!clean()) return EXIT_FAILURE;
-    if (!delete_dir(log_folder)) return EXIT_FAILURE;
-    return EXIT_SUCCESS;
-}
-
-int usage(const char *prog_name) {
-    erro("Usage: %s <command>\n", prog_name);
-    erro("Commands:\n");
-    erro("  "BOLD"%s"RESET" - Build the project binary\n", project);
-    erro("  "BOLD"test"RESET" - Run all tests\n");
-    erro("  "BOLD"size"RESET" - Calculate the size of the source code\n");
-    erro("  "BOLD"clean"RESET" - Remove all build artifacts\n");
-    erro("  "BOLD"purge"RESET" - Remove everything\n");
-    erro("  "BOLD"precommit"RESET" - Run pre-commit hooks\n");
-    return EXIT_FAILURE;
-}
-
-int main(int argc, char** argv) {
-    init_logger(LOG_INFO, false, true);
-    auto_rebuild(__FILE__);
-
-    const char *prog_name = shift(argc, argv);
-    if (argc == 0) return compile();
-
-    const char *flag = shift(argc, argv);
-    if (strcmp(flag, "clean") == 0)     return clean();
-    if (strcmp(flag, "purge") == 0)     return purge();
-    if (strcmp(flag, "size") == 0)      return size();
-    if (strcmp(flag, "test") == 0)      return test();
-    if (strcmp(flag, "precommit") == 0) return precommit();
-    if (strcmp(flag, project) == 0)     return compile();
 
     return EXIT_SUCCESS;
 }
