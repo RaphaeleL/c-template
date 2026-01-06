@@ -28,7 +28,7 @@ int main(int argc, char** argv) {
     if (!read_dir_recursive("scripts", &script_files)) return EXIT_FAILURE;
     for (size_t i = 0; i < script_files.len; i++) {
         if (!str_ends_with(script_files.data[i], ".c")) continue;
-        char *output_path = str_replace(script_files.data[i], "scripts/", "out/");
+        char *output_path = str_replace(script_files.data[i], "scripts/", "bin/");
         output_path = str_replace(output_path, ".c", "");
         cmd = default_c_build(script_files.data[i], output_path);
         if (!run_always(&cmd)) {
