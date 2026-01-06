@@ -8,7 +8,6 @@ Cmd cmd = {0};
 
 int main(int argc, char **argv) {
     init_logger(LOG_INFO, false, true);
-    auto_rebuild(__FILE__);
 
     String source_files = {0};
     String header_files = {0};

@@ -9,10 +9,8 @@
 
 Cmd cmd = {0};
 
-int main(int argc, char **argv)
-{
+int main(int argc, char **argv) {
     init_logger(LOG_INFO, false, true);
-    auto_rebuild(__FILE__);
 
     if (!test_run_all()) return EXIT_FAILURE;
 
