@@ -20,18 +20,23 @@ int main(int argc, char** argv) {
 
     mkdir_if_not_exists(out_folder);
     mkdir_if_not_exists(bin_folder);
+    String source_files = {0};
+    String script_files = {0};
+    String files = {0};
 
     // Scripts
-    cmd = default_c_build("scripts/size.c", "out/size");
-    if (!run_always(&cmd)) return EXIT_FAILURE;
-    cmd = default_c_build("scripts/format.c", "out/format");
-    if (!run_always(&cmd)) return EXIT_FAILURE;
-    cmd = default_c_build("scripts/clean.c", "out/clean");
-    if (!run_always(&cmd)) return EXIT_FAILURE;
-    cmd = default_c_build("scripts/tests.c", "out/tests");
-    if (!run_always(&cmd)) return EXIT_FAILURE;
-    String source_files = {0};
-    String files = {0};
+    if (!read_dir_recursive("scripts", &script_files)) return EXIT_FAILURE;
+    for (size_t i = 0; i < script_files.len; i++) {
+        if (!str_ends_with(script_files.data[i], ".c")) continue;
+        char *output_path = str_replace(script_files.data[i], "scripts/", "out/");
+        output_path = str_replace(output_path, ".c", "");
+        cmd = default_c_build(script_files.data[i], output_path);
+        if (!run_always(&cmd)) {
+            release_string(&script_files);
+            return EXIT_FAILURE;
+        }
+        free((void *)output_path);
+    }
 
     if (!read_dir_recursive(src_folder, &source_files)) return EXIT_FAILURE;
 
