@@ -15,16 +15,18 @@
 Cmd cmd = {0};
 
 int main() {
+    // Init the build tool itself
     init_logger(.level=LOG_INFO, .time=true, .color=false);
     auto_rebuild(__FILE__);
 
+    // Prepare everything
     mkdir_if_not_exists(out_folder);
     mkdir_if_not_exists(bin_folder);
     String source_files = {0};
     String script_files = {0};
     String files = {0};
 
-    // Scripts
+    // Compile the Scripts Folder
     if (!read_dir_recursive("scripts", &script_files)) return EXIT_FAILURE;
     for (size_t i = 0; i < script_files.len; i++) {
         if (!str_ends_with(script_files.data[i], ".c")) continue;
@@ -38,8 +40,8 @@ int main() {
         free((void *)output_path);
     }
 
+    // Compile the Source Folder
     if (!read_dir_recursive(src_folder, &source_files)) return EXIT_FAILURE;
-
     for (size_t i = 0; i < source_files.len; i++) {
         if (!str_ends_with(source_files.data[i], ".c")) continue;
         char* temp = str_replace(source_files.data[i], ".c", ".o");
@@ -66,6 +68,7 @@ int main() {
 
     release_string(&source_files);
 
+    // Link the Source Folder Output
     push(&cmd, "cc", "-std=gnu11", "-Wall", "-Wextra", "-O2", "-g");
     for (size_t i = 0; i < files.len; i++) push(&cmd, files.data[i]);
     push(&cmd, "-lm", "-o", target);
