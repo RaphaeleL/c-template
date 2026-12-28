@@ -6,8 +6,8 @@
 
 Cmd cmd = {0};
 
-int main(int argc, char **argv) {
-    init_logger(LOG_INFO, false, true);
+int main(void) {
+    init_logger(.level=LOG_INFO, .time=true, .color=false);
 
     size_t total_size = 0;
     const char *folders[] = {src_folder, header_folder};

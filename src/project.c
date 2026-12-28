@@ -17,7 +17,7 @@ void print_usage(const char *prog_name)
 
 int main(int argc, char *argv[])
 {
-    init_logger(QOL_LOG_DIAG, true, true);
+    init_logger(.level = LOG_INFO, .time = true, .color = true, .time_color = true);
 
     mkdir_if_not_exists(log_folder);
     init_logger_logfile("%s/%s_%s.log", log_folder, project, DATE);

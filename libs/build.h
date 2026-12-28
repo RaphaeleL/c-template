@@ -1,4 +1,4 @@
-/* build.h - v0.0.3 - https://github.com/RaphaeleL/build.h
+/* build.h - v0.1.1 - https://github.com/RaphaeleL/build.h
    ============================================================================
     File: build.h
     Description: Quality-of-life utilities and abstractions for C development.
@@ -12,10 +12,10 @@
 
     ----------------------------------------------------------------------------
     Created : 02 Oct 2025
-    Changed : 28 Dez 2025
+    Changed : 26 Sep 2026
     Author  : Raphaele Salvatore Licciardo, M.Sc.
     License : MIT
-    Version : 0.0.3
+    Version : 0.1.1 WIP
     ----------------------------------------------------------------------------
 
     Quick Example: Auto Rebuild the Build System
@@ -59,7 +59,7 @@
 
           UNUSED(progr);
 
-          if (strcmp(param, "hashmap")) {
+          if (strcmp(param, "hashmap") == 0) {
               info("Hashmap Demo selected\n");
               HashMap* hm = hm_create();
               hm_put(hm, (void*)"prename", (void*)"john");
@@ -78,24 +78,56 @@
     Changelog:
 
       0.0.1 - 08.12.2025
-        - Initial release 
+        - Initial release
 
       0.0.2 - 21.12.2025
-        - prevent buffer overflow 
-        - prevent memory leak 
+        - prevent buffer overflow
+        - prevent memory leak
         - prevent inconsistent state after several failures
         - improve the error handling
         - readability in logfile
         - add string utilities, date and datetime
         - rename the log levels and redefine their behavior
 
-      0.0.3 - wip 
+      0.0.3 - 03.01.2026
         - overall thread safety improvements
         - make qol_read_dir() saving full paths
         - add qol_read_dir_recursive() to read dirs recursively
+        - fix mutex forward declaration location
+
+      0.0.4 - 22.04.2026
+        - automatic memory release for gcc and clang
+        - redesign the logger api
+        - prevent qol_run() from detecting c flags, always
+        - workaround for the unittest alignment issue
+
+      0.0.5 - 14.07.2026 
+        - implement a default c extend build
+        - fix platform detection reporting is_windows=true on macOS/Linux
+        - fix use-after-free of auto-generated output names in default builds
+        - re-enable ANSI support on Windows (stdout and stderr)
+        - hashmap: reuse deleted slots on insert, safe key comparison
+        - unittest: fix runaway dot padding for long test names
+        - unittest: add qol_test_print_summary implementation
+        - temp allocator: 16-byte alignment and overflow-safe capacity check
+        - logger: no escape codes when colors are disabled
+        - define _POSIX_C_SOURCE before system includes
+        - use time_t for rebuild timestamp comparisons
+
+      0.1.0 - 15.09.2026
+        - stack, queue, and ring buffer container macros
+        - path_join() and path_dir() path utilities
+        - run_parallel() and run_parallel_always() for easier parallel builds
+
+      0.1.1 - wip
+        - fix build script use-after-free: source paths must outlive run_parallel()
+        - never report "up to date" for a source that cannot be stat'd
+        - sub-second mtime comparison in qol_is_stat_newer() where available
+        - rebuild targets sharing a second with their source (qol_is_target_out_of_date())
+        - auto rebuild: ignore missing dependencies instead of restarting forever
 
     ----------------------------------------------------------------------------
-    Copyright (c) 2025 Raphaele Salvatore Licciardo
+    Copyright (c) 2026 Raphaele Salvatore Licciardo
 
     Permission is hereby granted, free of charge, to any person obtaining a copy
     of this software and associated documentation files (the "Software"), to deal
@@ -116,10 +148,17 @@
     SOFTWARE.
    ============================================================================ */
 
-#pragma once  // Prevent multiple header includes
-
 #ifndef QOL_BUILD_H  // include guard
 #define QOL_BUILD_H
+
+// Ensure POSIX.1-2008 features are available (clock_gettime, getline, strdup).
+// This must be defined before ANY system header is included, otherwise the
+// feature test macro has no effect on already-included headers.
+#if !defined(_WIN32) && !defined(_WIN64)
+    #ifndef _POSIX_C_SOURCE
+        #define _POSIX_C_SOURCE 200809L
+    #endif
+#endif
 
 // Check for C++ compilation and use C linkage for compatibility
 #ifdef __cplusplus
@@ -139,7 +178,7 @@
 #include <errno.h>      // Error codes and messages
 #include <limits.h>     // System-specific limits
 
-#ifndef QOLDEF // Goes before declarations & definitions in case of `static inline` 
+#ifndef QOLDEF // Goes before declarations & definitions in case of `static inline`
 #define QOLDEF
 #endif /* QOLDEF */
 
@@ -163,13 +202,13 @@
     static const char *qol_os_name = "Windows";
     #define WINDOWS 1
 #elif defined(__APPLE__) && defined(__MACH__)
-    static bool qol_is_windows = true;
+    static bool qol_is_windows = false;
     static bool qol_is_linux = false;
     static bool qol_is_macos = true;
     static const char *qol_os_name = "macOS";
     #define MACOS 1
 #elif defined(__linux__)
-    static bool qol_is_windows = true;
+    static bool qol_is_windows = false;
     static bool qol_is_linux = true;
     static bool qol_is_macos = false;
     static const char *qol_os_name = "Linux";
@@ -186,12 +225,6 @@
     #include <dirent.h>       // Directory reading (opendir, readdir, etc.)
     #include <sys/wait.h>     // Process waiting (waitpid, WEXITSTATUS, etc.)
     #include <fcntl.h>        // File control operations
-    // Ensure POSIX.1b (199309L) features are available (like clock_gettime)
-    // This must be defined before including time.h to get high-resolution timers
-    #ifndef _POSIX_C_SOURCE
-        #define _POSIX_C_SOURCE 199309L
-    #endif
-    #include <time.h>         // Time functions (clock_gettime for timers)
 #elif defined(WINDOWS)
     // Exclude rarely-used Windows APIs to reduce compilation time and header bloat
     #define WIN32_LEAN_AND_MEAN  // Exclude rarely used APIs
@@ -284,22 +317,43 @@ QOLDEF void QOL_enable_ansi(void);
 // Lower numbers = more verbose, higher numbers = more critical
 // Messages below the minimum level set by qol_init_logger() are filtered out
 typedef enum {
-    QOL_LOG_DIAG = 0,   // Debug messages: Detailed information for debugging (most verbose)
-    QOL_LOG_INFO,        // Info messages: General informational messages about program flow
-    QOL_LOG_EXEC,         // Command messages: Logs executed shell commands (useful for build systems)
-    QOL_LOG_HINT,        // Hint messages: Helpful suggestions or tips (not errors or warnings)
-    QOL_LOG_WARN,        // Warning messages: Something unusual happened but execution can continue
-    QOL_LOG_ERRO,       // Error messages: Something went wrong, program will exit(EXIT_FAILURE) after logging
-    QOL_LOG_DEAD,    // Critical messages: Severe error, program will abort() after logging
-    QOL_LOG_NONE         // No logging: Disables all logging (useful for release builds)
+    QOL_LOG_DIAG = 0,  // Debug messages: Detailed information for debugging (most verbose)
+    QOL_LOG_INFO,      // Info messages: General informational messages about program flow
+    QOL_LOG_EXEC,      // Command messages: Logs executed shell commands (useful for build systems)
+    QOL_LOG_HINT,      // Hint messages: Helpful suggestions or tips (not errors or warnings)
+    QOL_LOG_WARN,      // Warning messages: Something unusual happened but execution can continue
+    QOL_LOG_ERRO,      // Error messages: Something went wrong, execution continues (caller decides how to handle)
+    QOL_LOG_DEAD,      // Critical messages: Severe error, program will exit(EXIT_FAILURE) after logging
+    QOL_LOG_NONE       // No logging: Disables all logging (useful for release builds)
 } qol_log_level_t;
 
-// Initialize the logger with minimum log level, color output, and timestamp display settings.
-// level: Minimum log level to display (messages below this level are filtered out).
-// color: Enable ANSI color codes for log level highlighting (requires QOL_enable_ansi() on Windows).
-// time: Display timestamps with each log message in format "YYYY-MM-DD HH:MM:SS".
+// Argument bundle for logger initialization.
+// Used via designated initializers through the qol_init_logger(...) macro.
+typedef struct {
+    qol_log_level_t level;      // Minimum log level to emit (ignored if only_set is true)
+    qol_log_level_t only;       // Only log messages at this exact level
+    bool only_set;              // Enable only mode - only messages at .only level will be logged
+    bool color;                 // Enable ANSI color output
+    bool time;                  // Prefix log messages with timestamps
+    bool time_color;            // Enable ANSI color output for the timestamp
+} qol_init_logger_arguments;
+
+// Macro wrapper enabling named arguments via designated initializers.
+// Expands to a call to qol_init_logger_impl() with a compound literal.
+#define qol_init_logger(...) qol_init_logger_impl((qol_init_logger_arguments){ __VA_ARGS__ })
+
+// Initialize the logging subsystem.
+// This function is intended to be called through the qol_init_logger(...) macro,
+// which allows named arguments using designated initializers.
 // Must be called before using any logging functions. Defaults to INFO level if not initialized.
-QOLDEF void qol_init_logger(qol_log_level_t level, bool color, bool time);
+//
+// Examples:
+//   init_logger(.level=LOG_INFO);                         // Minimum level mode (INFO and above)
+//   init_logger(.level=LOG_DIAG, .color=true);            // Show all messages with colors
+//   init_logger(.only=LOG_WARN, .only_set=true);          // Only WARN messages
+//   init_logger(.only=LOG_HINT, .only_set=true);          // Only HINT messages
+//
+QOLDEF void qol_init_logger_impl(qol_init_logger_arguments args);
 
 // Configure logger to also write messages to a file. The file path format string uses printf-style formatting.
 // format: printf-style format string for the log file path (e.g., "logs/app_%s.log", qol_get_time()).
@@ -313,7 +367,7 @@ QOLDEF void qol_init_logger_logfile(const char *format, ...);
 // Useful for generating timestamped filenames or log entries. Thread-safe for read operations.
 QOLDEF const char *qol_get_time(void);
 
-// Get current time as a formatted string in format "DD-MM-YYYY".
+// Get current date as a formatted string in format "YYYY-MM-DD".
 // Returns pointer to a static buffer containing the formatted date string.
 // Useful for generating timestamped filenames or log entries. Thread-safe for read operations.
 QOLDEF const char *qol_get_date(void);
@@ -326,8 +380,10 @@ QOLDEF const char *qol_get_datetime(void);
 // Log a message at the specified log level using printf-style formatting.
 // level: Log level (DIAG, INFO, EXEC, HINT, WARN, ERRO, DEAD).
 // fmt: printf-style format string with optional variadic arguments.
-// Messages below the minimum level set by qol_init_logger() are filtered out.
-// ERRO level calls exit(EXIT_FAILURE) after logging. DEAD level calls abort() after logging.
+// Messages are filtered based on init_logger() settings:
+//   - Minimum level mode: Messages at or above .level are logged
+//   - Only mode (.only_set=true): Only messages at exactly .only level are logged
+// DEAD level calls exit(EXIT_FAILURE) after logging; all other levels return normally.
 // Logs to stderr by default, and to file if qol_init_logger_logfile() was configured.
 QOLDEF void qol_log(qol_log_level_t level, const char *fmt, ...);
 
@@ -489,6 +545,11 @@ QOLDEF char *qol_default_compiler_flags(void);
 // from your application, not user input. Paths containing shell metacharacters could cause command injection.
 QOLDEF QOL_Cmd qol_default_c_build(const char *source, const char *output);
 
+// Build a default C compilation command structure, like qol_default_c_build, but with a custom compilter and
+// custom flags.
+// Returns a QOL_Cmd structure ready to use with qol_run() or qol_run_always().
+QOLDEF QOL_Cmd qol_default_c_build_extended(const char *source, const char *output, const char *flags[], size_t flags_count, const char *compiler);
+
 // Run a build command only if source files are newer than the output (incremental build).
 // Checks modification times: if any source is newer than output, runs the command; otherwise skips.
 // Usage: qol_run(&cmd) or qol_run(&cmd, (QOL_RunOptions){ .procs = &procs }).
@@ -526,6 +587,16 @@ QOLDEF bool qol_proc_wait(QOL_Proc proc);
 // Useful for waiting on multiple parallel builds or commands executed asynchronously.
 QOLDEF bool qol_procs_wait(QOL_Procs *procs);
 
+// Run multiple build commands in parallel (incremental: skips up-to-date targets).
+// cmds: Array of QOL_Cmd structures. Each command is executed asynchronously and released on completion.
+// count: Number of commands in the array. Returns true if all commands succeeded or were skipped, false otherwise.
+QOLDEF bool qol_run_parallel(QOL_Cmd *cmds, size_t count);
+
+// Run multiple build commands in parallel unconditionally (always builds, no timestamp check).
+// cmds: Array of QOL_Cmd structures. Each command is executed asynchronously and released on completion.
+// count: Number of commands in the array. Returns true if all commands succeeded, false otherwise.
+QOLDEF bool qol_run_parallel_always(QOL_Cmd *cmds, size_t count);
+
 // Automatically rebuild the current executable if source file is newer than the binary.
 // src: Path to the source file of the current build system (e.g., "build.c").
 // Checks modification time of src against the executable. If src is newer, rebuilds and restarts.
@@ -555,6 +626,21 @@ QOLDEF void qol_auto_rebuild_plus_impl(const char *src, ...);
 // Handles both Unix '/' and Windows '\' path separators. Useful for auto-generating output names.
 // TODO: Should be in @FILE_OPS, not in @NO_BUILD
 QOLDEF char *qol_get_filename_no_ext(const char *path);
+
+// Compares two stat() results for freshness. Returns true if `a` was modified after `b`.
+// Uses sub-second precision where the platform exposes it, so a source edited in the same
+// second as the artifact it produced is not mistaken for an untouched source.
+QOLDEF bool qol_is_stat_newer(const struct stat *a, const struct stat *b);
+
+// Freshness check used by the build runners: returns true if `path1` is newer than `path2`,
+// or if `path2` does not exist yet. A `path1` that cannot be stat'd is reported as a warning
+// and treated as newer, so a bad path never silently marks a target as up to date.
+QOLDEF bool qol_is_path1_modified_after_path2(const char *path1, const char *path2);
+
+// Freshness check used by qol_run(): like qol_is_path1_modified_after_path2(), but a source
+// and a target sharing the same second also count as out of date, because 1-second
+// timestamps cannot prove the target is current.
+QOLDEF bool qol_is_target_out_of_date(const char *source, const char *output);
 
 //////////////////////////////////////////////////
 /// FILE_OPS /////////////////////////////////////
@@ -692,6 +778,19 @@ QOLDEF int qol_str_icmp(const char *str1, const char *str2);
 // Example: "/path/to/file.txt" returns "file.txt", "C:\\path\\file.txt" returns "file.txt".
 QOLDEF const char *qol_path_name(const char *path);
 
+// Extract the directory portion of a file path. Returns a newly allocated string (caller must free).
+// Example: "/path/to/file.txt" returns "/path/to", "file.txt" returns ".".
+QOLDEF char *qol_path_dir(const char *path);
+
+// Join two path segments with the platform separator. Returns a newly allocated string (caller must free).
+// Skips duplicate separators between segments. Either argument may be NULL (treated as empty).
+QOLDEF char *qol_path_join2(const char *a, const char *b);
+
+// Join multiple path segments with the platform separator. Variadic, NULL-terminated internally.
+// Returns a newly allocated string (caller must free). Example: qol_path_join("a", "b", "c") -> "a/b/c".
+QOLDEF char *qol_path_join_impl(const char *first, ...);
+#define qol_path_join(...) qol_path_join_impl(__VA_ARGS__, NULL)
+
 // Rename or move a file/directory from old_path to new_path. Returns true on success, false on failure.
 // On Windows, replaces existing file if new_path exists. On Unix, overwrites if permissions allow.
 // Logs an error message if the rename operation fails.
@@ -786,6 +885,40 @@ QOLDEF void qol_temp_rewind(size_t checkpoint);
 #endif
 
 //////////////////////////////////////////////////
+/// AUTO_FREE ////////////////////////////////////
+//////////////////////////////////////////////////
+
+// Auto-free functionality: Automatically free heap-allocated memory when variables go out of scope.
+// Uses GCC/Clang's __attribute__((cleanup)) extension to call a cleanup function automatically.
+// This provides RAII-like behavior in C, reducing memory leaks by ensuring cleanup happens even on early returns.
+//
+// Usage:
+//   QOL_AUTO_FREE void *ptr = malloc(100);
+//   QOL_AUTO_FREE int *data = malloc(sizeof(int));
+//   // ptr and data are automatically freed when they go out of scope
+//
+// Note: Only works with GCC and Clang compilers. On other compilers, QOL_AUTO_FREE is defined as empty.
+// The cleanup function checks for NULL before freeing, so it's safe to use with uninitialized pointers.
+//
+// Implementation note: Uses a generic cleanup function. For typed pointers (like int*), you may need to
+// cast to void* or use -Wno-incompatible-pointer-types. Alternatively, declare variables as void* and cast when needed.
+
+#if defined(__GNUC__) || defined(__clang__)
+    // Forward declaration - implementation is in QOL_IMPLEMENTATION section
+    static inline void _qol_auto_free_impl(void *p);
+
+    // Auto-free macro: Applies cleanup attribute
+    // Note: For best compatibility, use void* for variables. For typed pointers, GCC may require
+    // -Wno-incompatible-pointer-types flag or casting the variable to void*.
+    #pragma GCC diagnostic push
+    #pragma GCC diagnostic ignored "-Wincompatible-pointer-types"
+    #define QOL_AUTO_FREE __attribute__((cleanup(_qol_auto_free_impl)))
+    #pragma GCC diagnostic pop
+#else
+    #define QOL_AUTO_FREE  // No-op on compilers without cleanup attribute support
+#endif
+
+//////////////////////////////////////////////////
 /// DYN_ARRAY ////////////////////////////////////
 //////////////////////////////////////////////////
 
@@ -812,14 +945,14 @@ QOLDEF void qol_temp_rewind(size_t checkpoint);
             while (newcap < (n)) newcap *= 2;                                                                \
             /* Log allocation event for debugging */                                                          \
             if ((vec)->cap == 0) {                                                                           \
-                qol_log(QOL_LOG_DIAG, "Dynamic array inits memory on %d.\n", newcap);                       \
+                qol_log(QOL_LOG_DIAG, "Dynamic array inits memory on %zu.\n", newcap);                      \
             } else {                                                                                         \
-                qol_log(QOL_LOG_DIAG, "Dynamic array needs more memory (%d -> %d)!\n", (vec)->cap, newcap); \
+                qol_log(QOL_LOG_DIAG, "Dynamic array needs more memory (%zu -> %zu)!\n", (vec)->cap, newcap); \
             }                                                                                                \
             /* Reallocate memory - realloc handles NULL pointer (first allocation) */                        \
             void *tmp = realloc((vec)->data, newcap * sizeof(*(vec)->data));                                 \
             if (!tmp) {                                                                                      \
-                qol_log(QOL_LOG_ERRO, "Dynamic array out of memory (need %zu elements)\n", n);              \
+                qol_log(QOL_LOG_ERRO, "Dynamic array out of memory (need %zu elements)\n", (size_t)(n));    \
                 abort();                                                                                     \
             }                                                                                                \
             (vec)->data = tmp;                                                                               \
@@ -836,7 +969,7 @@ QOLDEF void qol_temp_rewind(size_t checkpoint);
     do {                                                                                                       \
         if ((vec)->len < (vec)->cap / 2 && (vec)->cap > QOL_INIT_CAP) {                                        \
             size_t newcap = (vec)->cap / 2;                                                                    \
-            qol_log(QOL_LOG_DIAG, "Dynamic array can release some memory (%d -> %d)!\n", (vec)->cap, newcap); \
+            qol_log(QOL_LOG_DIAG, "Dynamic array can release some memory (%zu -> %zu)!\n", (vec)->cap, newcap); \
             void *tmp = realloc((vec)->data, newcap * sizeof(*(vec)->data));                                   \
             if (tmp) {                                                                                         \
                 (vec)->data = tmp;                                                                             \
@@ -956,6 +1089,102 @@ QOLDEF void qol_temp_rewind(size_t checkpoint);
     struct { T *data; size_t len, cap; }
 
 //////////////////////////////////////////////////
+/// STACK / QUEUE / RING /////////////////////////
+//////////////////////////////////////////////////
+
+// Stack: LIFO container built on the dynamic array. Uses the same memory layout as qol_list().
+#define qol_stack(T) qol_list(T)
+
+#define qol_stack_push(stack, val) qol_push((stack), (val))
+
+#define qol_stack_pop(stack, out)                      \
+    do {                                               \
+        if ((stack)->len == 0) {                       \
+            qol_log(QOL_LOG_ERRO, "stack pop on empty\n"); \
+            abort();                                   \
+        }                                              \
+        *(out) = (stack)->data[(stack)->len - 1];      \
+        qol_drop(stack);                               \
+    } while (0)
+
+#define qol_stack_top(stack) qol_back(stack)
+#define qol_stack_empty(stack) ((stack)->len == 0)
+#define qol_stack_release(stack) qol_release(stack)
+
+// Queue: FIFO container with O(1) push and pop (amortized). Compacts when drained.
+#define qol_queue(T) \
+    struct { T *data; size_t len, cap; size_t head; }
+
+#define qol_queue_push(queue, val) qol_push_impl((queue), (val))
+
+#define qol_queue_pop(queue, out)                      \
+    do {                                               \
+        if ((queue)->head >= (queue)->len) {           \
+            qol_log(QOL_LOG_ERRO, "queue pop on empty\n"); \
+            abort();                                   \
+        }                                              \
+        *(out) = (queue)->data[(queue)->head++];       \
+        if ((queue)->head == (queue)->len) {           \
+            (queue)->head = 0;                         \
+            (queue)->len = 0;                          \
+            qol_shrink(queue);                         \
+        }                                              \
+    } while (0)
+
+#define qol_queue_len(queue) ((queue)->len - (queue)->head)
+#define qol_queue_empty(queue) ((queue)->head >= (queue)->len)
+#define qol_queue_release(queue) \
+    do { qol_release(queue); (queue)->head = 0; } while (0)
+
+// Ring buffer: fixed-capacity circular buffer with O(1) push and pop.
+#define qol_ring(T) \
+    struct { T *data; size_t cap; size_t head; size_t count; }
+
+#define qol_ring_init(ring, capacity)                                      \
+    do {                                                                   \
+        (ring)->cap = (capacity);                                          \
+        (ring)->head = 0;                                                  \
+        (ring)->count = 0;                                                 \
+        (ring)->data = (capacity) > 0                                      \
+            ? (typeof((ring)->data))calloc((capacity), sizeof(*(ring)->data)) \
+            : NULL;                                                        \
+        if ((capacity) > 0 && !(ring)->data) {                             \
+            qol_log(QOL_LOG_ERRO, "ring buffer allocation failed\n");      \
+            abort();                                                       \
+        }                                                                  \
+    } while (0)
+
+#define qol_ring_free(ring) \
+    do { free((ring)->data); (ring)->data = NULL; (ring)->cap = (ring)->head = (ring)->count = 0; } while (0)
+
+#define qol_ring_push(ring, val)                                           \
+    do {                                                                   \
+        if ((ring)->count >= (ring)->cap) {                                \
+            qol_log(QOL_LOG_ERRO, "ring buffer push on full buffer\n");    \
+            abort();                                                       \
+        }                                                                  \
+        size_t __idx = ((ring)->head + (ring)->count) % (ring)->cap;       \
+        (ring)->data[__idx] = (val);                                       \
+        (ring)->count++;                                                   \
+    } while (0)
+
+#define qol_ring_pop(ring, out)                                            \
+    do {                                                                   \
+        if ((ring)->count == 0) {                                          \
+            qol_log(QOL_LOG_ERRO, "ring buffer pop on empty buffer\n");    \
+            abort();                                                       \
+        }                                                                  \
+        *(out) = (ring)->data[(ring)->head];                               \
+        (ring)->head = ((ring)->head + 1) % (ring)->cap;                   \
+        (ring)->count--;                                                   \
+    } while (0)
+
+#define qol_ring_empty(ring) ((ring)->count == 0)
+#define qol_ring_full(ring) ((ring)->count >= (ring)->cap)
+#define qol_ring_clear(ring) \
+    do { (ring)->head = 0; (ring)->count = 0; } while (0)
+
+//////////////////////////////////////////////////
 /// HASHMAP //////////////////////////////////////
 //////////////////////////////////////////////////
 
@@ -1042,6 +1271,50 @@ QOLDEF size_t qol_hm_size(QOL_HashMap* hm);
 QOLDEF bool qol_hm_empty(QOL_HashMap* hm);
 
 //////////////////////////////////////////////////
+/// THREAD SAFETY ////////////////////////////////
+//////////////////////////////////////////////////
+
+// Thread-safety infrastructure: Cross-platform mutex support
+// Uses pthread_mutex_t on Unix-like systems and CRITICAL_SECTION on Windows
+// All global state access is protected by these mutexes
+#if defined(WINDOWS)
+    typedef CRITICAL_SECTION QOL_Mutex;
+    #define QOL_MUTEX_INIT(mutex) InitializeCriticalSection(&(mutex))
+    #define QOL_MUTEX_LOCK(mutex) EnterCriticalSection(&(mutex))
+    #define QOL_MUTEX_UNLOCK(mutex) LeaveCriticalSection(&(mutex))
+    #define QOL_MUTEX_DESTROY(mutex) DeleteCriticalSection(&(mutex))
+#else
+    typedef pthread_mutex_t QOL_Mutex;
+    #define QOL_MUTEX_INIT(mutex) pthread_mutex_init(&(mutex), NULL)
+    #define QOL_MUTEX_LOCK(mutex) pthread_mutex_lock(&(mutex))
+    #define QOL_MUTEX_UNLOCK(mutex) pthread_mutex_unlock(&(mutex))
+    #define QOL_MUTEX_DESTROY(mutex) pthread_mutex_destroy(&(mutex))
+#endif
+
+// Initialize all mutexes (called automatically on first use, thread-safe).
+// Declared here because macros like QOL_TEST_ASSERT expand in user code and call it.
+QOLDEF void qol_init_mutexes(void);
+
+// Mutexes for protecting global state
+#if defined(WINDOWS)
+    // On Windows, CRITICAL_SECTION must be initialized dynamically
+    static CRITICAL_SECTION qol_logger_mutex;
+    static CRITICAL_SECTION qol_temp_alloc_mutex;
+    static CRITICAL_SECTION qol_argparser_mutex;
+    static CRITICAL_SECTION qol_test_mutex;
+    static CRITICAL_SECTION qol_win32_err_mutex;
+    static volatile LONG qol_mutexes_initialized = 0;  // 0=uninit, 1=initting, 2=done
+#else
+    // On Unix, use PTHREAD_MUTEX_INITIALIZER for static initialization
+    static pthread_mutex_t qol_logger_mutex = PTHREAD_MUTEX_INITIALIZER;
+    static pthread_mutex_t qol_temp_alloc_mutex = PTHREAD_MUTEX_INITIALIZER;
+    static pthread_mutex_t qol_argparser_mutex = PTHREAD_MUTEX_INITIALIZER;
+    static pthread_mutex_t qol_test_mutex = PTHREAD_MUTEX_INITIALIZER;
+    static pthread_mutex_t qol_win32_err_mutex = PTHREAD_MUTEX_INITIALIZER;
+    static volatile int qol_mutexes_initialized = 1;  // Already initialized on Unix
+#endif
+
+//////////////////////////////////////////////////
 /// HELPER ///////////////////////////////////////
 //////////////////////////////////////////////////
 
@@ -1052,7 +1325,7 @@ QOLDEF bool qol_hm_empty(QOL_HashMap* hm);
 #define QOL_UNUSED(value) (void)(value)
 
 // TODO macro: Mark code locations that need implementation
-// When executed, prints file:line and message, then aborts
+// When executed, prints file:line and message, then exits with failure
 // Usage: QOL_TODO("Implement feature X"); // Marks incomplete code
 #define QOL_TODO(message) do { fprintf(stderr, "%s:%d: TODO: %s\n", __FILE__, __LINE__, message); exit(EXIT_FAILURE); } while(0)
 
@@ -1224,42 +1497,6 @@ QOLDEF void qol_timer_reset(QOL_Timer *timer);
     /// THREAD SAFETY ////////////////////////////////
     //////////////////////////////////////////////////
 
-    // Thread-safety infrastructure: Cross-platform mutex support
-    // Uses pthread_mutex_t on Unix-like systems and CRITICAL_SECTION on Windows
-    // All global state access is protected by these mutexes
-#if defined(WINDOWS)
-    typedef CRITICAL_SECTION QOL_Mutex;
-    #define QOL_MUTEX_INIT(mutex) InitializeCriticalSection(&(mutex))
-    #define QOL_MUTEX_LOCK(mutex) EnterCriticalSection(&(mutex))
-    #define QOL_MUTEX_UNLOCK(mutex) LeaveCriticalSection(&(mutex))
-    #define QOL_MUTEX_DESTROY(mutex) DeleteCriticalSection(&(mutex))
-#else
-    typedef pthread_mutex_t QOL_Mutex;
-    #define QOL_MUTEX_INIT(mutex) pthread_mutex_init(&(mutex), NULL)
-    #define QOL_MUTEX_LOCK(mutex) pthread_mutex_lock(&(mutex))
-    #define QOL_MUTEX_UNLOCK(mutex) pthread_mutex_unlock(&(mutex))
-    #define QOL_MUTEX_DESTROY(mutex) pthread_mutex_destroy(&(mutex))
-#endif
-
-    // Mutexes for protecting global state
-#if defined(WINDOWS)
-    // On Windows, CRITICAL_SECTION must be initialized dynamically
-    static CRITICAL_SECTION qol_logger_mutex;
-    static CRITICAL_SECTION qol_temp_alloc_mutex;
-    static CRITICAL_SECTION qol_argparser_mutex;
-    static CRITICAL_SECTION qol_test_mutex;
-    static CRITICAL_SECTION qol_win32_err_mutex;
-    static volatile LONG qol_mutexes_initialized = 0;  // 0=uninit, 1=initting, 2=done
-#else
-    // On Unix, use PTHREAD_MUTEX_INITIALIZER for static initialization
-    static pthread_mutex_t qol_logger_mutex = PTHREAD_MUTEX_INITIALIZER;
-    static pthread_mutex_t qol_temp_alloc_mutex = PTHREAD_MUTEX_INITIALIZER;
-    static pthread_mutex_t qol_argparser_mutex = PTHREAD_MUTEX_INITIALIZER;
-    static pthread_mutex_t qol_test_mutex = PTHREAD_MUTEX_INITIALIZER;
-    static pthread_mutex_t qol_win32_err_mutex = PTHREAD_MUTEX_INITIALIZER;
-    static volatile int qol_mutexes_initialized = 1;  // Already initialized on Unix
-#endif
-
     // Initialize all mutexes (called automatically on first use, thread-safe)
     QOLDEF void qol_init_mutexes(void) {
 #if defined(WINDOWS)
@@ -1310,14 +1547,25 @@ QOLDEF void qol_timer_reset(QOL_Timer *timer);
     // DISABLE_NEWLINE_AUTO_RETURN: Prevents Windows from converting \n to \r\n automatically
     // On Unix-like systems, this is a no-op (ANSI codes work by default)
     QOLDEF void QOL_enable_ansi(void) {
-// #if defined(WINDOWS)
-//         HANDLE hStdout = GetStdHandle(STD_OUTPUT_HANDLE);  // Get handle to stdout
-//         DWORD mode;
-//         GetConsoleMode(hStdout, &mode);                    // Read current console mode
-//         mode |= ENABLE_VIRTUAL_TERMINAL_PROCESSING;        // Enable ANSI escape sequence support
-//         mode |= DISABLE_NEWLINE_AUTO_RETURN;               // Disable automatic \r insertion
-//         SetConsoleMode(hStdout, mode);                     // Apply new mode
-// #endif
+#if defined(WINDOWS)
+    #ifndef ENABLE_VIRTUAL_TERMINAL_PROCESSING
+        #define ENABLE_VIRTUAL_TERMINAL_PROCESSING 0x0004
+    #endif
+    #ifndef DISABLE_NEWLINE_AUTO_RETURN
+        #define DISABLE_NEWLINE_AUTO_RETURN 0x0008
+    #endif
+        // Enable virtual terminal processing on both stdout and stderr so that
+        // ANSI escape sequences work in the Windows console (Windows 10+).
+        HANDLE handles[2] = { GetStdHandle(STD_OUTPUT_HANDLE), GetStdHandle(STD_ERROR_HANDLE) };
+        for (int i = 0; i < 2; i++) {
+            DWORD mode = 0;
+            if (handles[i] == INVALID_HANDLE_VALUE || handles[i] == NULL) continue;
+            if (!GetConsoleMode(handles[i], &mode)) continue;  // Not a console (redirected)
+            mode |= ENABLE_VIRTUAL_TERMINAL_PROCESSING;        // Enable ANSI escape sequence support
+            mode |= DISABLE_NEWLINE_AUTO_RETURN;               // Disable automatic \r insertion
+            SetConsoleMode(handles[i], mode);
+        }
+#endif
     }
 
     //////////////////////////////////////////////////
@@ -1328,8 +1576,8 @@ QOLDEF void qol_timer_reset(QOL_Timer *timer);
     // These colors are applied to log level labels when color output is enabled
     #define QOL_COLOR_RESET     QOL_RESET                // Reset color (default)
     #define QOL_COLOR_INFO      QOL_FG_BBLACK            // Bright black (gray) for info
-    #define QOL_COLOR_EXEC      QOL_FG_CYAN              // Cyan for commands (distinctive)
-    #define QOL_COLOR_DIAG      QOL_FG_BLACK             // Green for debug (less intrusive)
+    #define QOL_COLOR_EXEC      QOL_FG_BCYAN             // Cyan for commands (distinctive)
+    #define QOL_COLOR_DIAG      QOL_FG_GREEN             // Green for debug (less intrusive)
     #define QOL_COLOR_HINT      QOL_FG_BLUE              // Blue for hints (informational)
     #define QOL_COLOR_WARN      QOL_FG_YELLOW            // Yellow for warnings (attention)
     #define QOL_COLOR_ERRO      QOL_BOLD QOL_FG_RED      // Bold red for errors (critical)
@@ -1339,14 +1587,20 @@ QOLDEF void qol_timer_reset(QOL_Timer *timer);
     qol_log_level_t qol_logger_min_level = QOL_LOG_INFO;  // Minimum level to display (default: INFO)
     bool qol_logger_color = false;                        // Whether to use ANSI colors (default: off)
     bool qol_logger_time = true;                          // Whether to show timestamps (default: on)
+    bool qol_logger_time_color = false;                   // Whether to show timestamps with color (default: on)
     FILE *qol_log_file = NULL;                            // Optional log file handle (NULL = no file logging)
+    bool qol_logger_only_mode = false;                    // Only log messages at exactly only_level (default: off)
+    qol_log_level_t qol_logger_only_level = QOL_LOG_DIAG; // Level to use when only_mode is enabled
 
-    QOLDEF void qol_init_logger(qol_log_level_t level, bool color, bool time) {
+    QOLDEF void qol_init_logger_impl(qol_init_logger_arguments args) {
         qol_init_mutexes();
         QOL_MUTEX_LOCK(qol_logger_mutex);
-        qol_logger_min_level = level;
-        qol_logger_color = color;
-        qol_logger_time = time;
+        qol_logger_min_level = args.level;
+        qol_logger_color = args.color;
+        qol_logger_time = args.time;
+        qol_logger_time_color = args.time_color;
+        qol_logger_only_mode = args.only_set;
+        qol_logger_only_level = args.only;
         QOL_MUTEX_UNLOCK(qol_logger_mutex);
     }
 
@@ -1474,40 +1728,44 @@ QOLDEF void qol_timer_reset(QOL_Timer *timer);
     QOLDEF void qol_log(qol_log_level_t level, const char *fmt, ...) {
         qol_init_mutexes();
         QOL_MUTEX_LOCK(qol_logger_mutex);
+
         // Check level and read settings atomically
-        qol_log_level_t min_level = qol_logger_min_level;
-        bool use_color = qol_logger_color;
-        bool use_time = qol_logger_time;
         FILE *log_file = qol_log_file;
 
-        if (level < min_level || level >= QOL_LOG_NONE) {
+        bool should_log = false;
+        if (qol_logger_only_mode) {
+            should_log = (level == qol_logger_only_level);
+        } else {
+            should_log = (level >= qol_logger_min_level && level < QOL_LOG_NONE);
+        }
+
+        if (!should_log) {
             QOL_MUTEX_UNLOCK(qol_logger_mutex);
             return;
         }
 
         const char *level_str = qol_level_to_str(level);
 
-        const char *level_color = "";
-        if (use_color) {
-            level_color = qol_level_to_color(level);
-        }
-
-        // TODO: decide if we want to reset color for certain log levels or not.
-        // const char* reset_str = !(level == QOL_LOG_WARN || level == QOL_LOG_DIAG) ? QOL_COLOR_RESET : "";
+        // Only emit escape sequences when colors are enabled, so redirected
+        // output (files, pipes) stays clean
+        bool any_color = qol_logger_color || qol_logger_time_color;
+        const char *level_color = qol_logger_color ? qol_level_to_color(level) : "";
+        const char *time_color = qol_logger_time_color ? QOL_DIM : (any_color ? QOL_COLOR_RESET : "");
+        const char *reset = any_color ? QOL_COLOR_RESET : "";
 
         char time_buf[32] = {0};
-        if (use_time) {
+        if (qol_logger_time) {
             time_t t = time(NULL);
             struct tm *lt = localtime(&t);
             strftime(time_buf, sizeof(time_buf), "%Y-%m-%d %H:%M:%S", lt);
-            fprintf(stderr, "%s[%s]%s %s >>> %s", level_color, level_str, QOL_DIM, time_buf, QOL_COLOR_RESET);
+            fprintf(stderr, "%s[%s]%s %s >>> %s", level_color, level_str, time_color, time_buf, reset);
         } else {
-            fprintf(stderr, "%s[%s]%s ", level_color, level_str, QOL_COLOR_RESET);
+            fprintf(stderr, "%s[%s]%s ", level_color, level_str, reset);
         }
 
         // Write to log file (without color codes) - protect file access
         if (log_file != NULL) {
-            if (use_time) {
+            if (qol_logger_time) {
                 fprintf(log_file, "[%s] %s >>> ", level_str, time_buf);
             } else {
                 fprintf(log_file, "[%s] ", level_str);
@@ -1724,6 +1982,27 @@ QOLDEF void qol_timer_reset(QOL_Timer *timer);
 #endif
     }
 
+    QOLDEF QOL_Cmd qol_default_c_build_extended(const char *source, const char *output, const char *flags[], size_t flags_count, const char *compiler) {
+        QOL_Cmd cmd = {0};
+        qol_push(&cmd, compiler ? compiler : "cc");
+        // Flags go before the source/output pair, matching conventional compiler invocations
+        for (size_t i = 0; i < flags_count; i++) {
+            qol_push(&cmd, flags[i]);
+        }
+        qol_push(&cmd, source);
+        qol_push(&cmd, "-o");
+        if (output) {
+            qol_push(&cmd, output);
+        } else {
+            // Auto-generate output name from the source filename (like qol_default_c_build).
+            // NOTE: the string is intentionally NOT freed here - the command keeps a
+            // pointer to it until the command is executed and released.
+            char *auto_output = qol_get_filename_no_ext(source);
+            if (auto_output) qol_push(&cmd, auto_output);
+        }
+        return cmd;
+    }
+
     QOLDEF QOL_Cmd qol_default_c_build(const char *source, const char *output) {
         QOL_Cmd cmd = {0}; // Initialize command structure to zero
 
@@ -1753,26 +2032,72 @@ QOLDEF void qol_timer_reset(QOL_Timer *timer);
         if (output) {
             qol_push(&cmd, output); // Use provided output name
         } else {
-            // Auto-generate output name: remove extension from source filename
+            // Auto-generate output name: remove extension from source filename.
+            // NOTE: the string is intentionally NOT freed here - the command stores the
+            // pointer and would otherwise dangle (use-after-free) when executed later.
+            // The small allocation lives until the process exits, which is acceptable
+            // for a build script.
             char *auto_output = qol_get_filename_no_ext(source);
-            if (auto_output) {
-                qol_push(&cmd, auto_output);
-                free(auto_output); // Free the allocated string
-            }
+            if (auto_output) qol_push(&cmd, auto_output);
         }
 
         return cmd; // Return constructed command structure
     }
 
+    QOLDEF bool qol_is_stat_newer(const struct stat *a, const struct stat *b) {
+        if (!a || !b) return false;
+        if (a->st_mtime != b->st_mtime) return difftime(a->st_mtime, b->st_mtime) > 0;
+        // st_mtime only has 1-second resolution, so a source touched in the same second
+        // as the artifact it produced looks untouched. Refine with the sub-second part
+        // when the platform exposes it. NOTE: macOS hides st_mtimespec behind
+        // __DARWIN_C_FULL, which build.h opts out of by defining _POSIX_C_SOURCE,
+        // so macOS falls back to the second-resolution comparison above.
+#if defined(LINUX)
+        return a->st_mtim.tv_nsec > b->st_mtim.tv_nsec;
+#else
+        return false;
+#endif
+    }
+
+    // Same comparison as qol_is_path1_modified_after_path2(), but for deciding whether a
+    // build target has to be (re)built. A target is out of date when it is missing, when
+    // the source is newer, or when both land in the same second: with only 1-second
+    // timestamps an equal pair cannot prove the target is current, so it is rebuilt.
+    // Rebuilding in that case is always safe because it makes the target newer than the
+    // source, so the following run reports it as up to date.
+    QOLDEF bool qol_is_target_out_of_date(const char *source, const char *output) {
+        if (!source || !output) return true;
+
+        struct stat src_attr, out_attr;
+        if (stat(source, &src_attr) != 0) {
+            // Never report "up to date" for a source we cannot even read, otherwise a bad
+            // path silently turns every target into a no-op. Warn so the cause is visible
+            // and let the compiler produce the real error.
+            qol_log(QOL_LOG_WARN, "Could not stat source `%s`, building anyway.\n", source);
+            return true;
+        }
+        if (stat(output, &out_attr) != 0) return true;  // target doesn't exist yet
+        if (qol_is_stat_newer(&src_attr, &out_attr)) return true;
+        return src_attr.st_mtime == out_attr.st_mtime;
+    }
+
     QOLDEF bool qol_is_path1_modified_after_path2(const char *path1, const char *path2) {
         struct stat stat1, stat2;
 
+        if (!path1 || !path2) return false;
+
         // Get file stats (modification time)
-        if (stat(path1, &stat1) != 0) return false; // path1 doesn't exist or error
+        if (stat(path1, &stat1) != 0) {
+            // Never report "not modified" silently: a bogus path1 would make callers
+            // skip work they should do (e.g. qol_run() would claim a target is up to
+            // date when the source is actually missing). Warn so the cause is visible.
+            qol_log(QOL_LOG_WARN, "Could not stat `%s`, assuming it is newer than `%s`.\n", path1, path2);
+            return true;
+        }
         if (stat(path2, &stat2) != 0) return true;  // path2 doesn't exist, path1 is "newer"
 
-        // Compare modification times: difftime returns positive if stat1 is newer
-        return difftime(stat1.st_mtime, stat2.st_mtime) > 0;
+        // Compare modification times: true if stat1 is newer
+        return qol_is_stat_newer(&stat1, &stat2);
     }
 
     QOLDEF char *qol_get_filename_no_ext(const char *path) {
@@ -1826,7 +2151,7 @@ QOLDEF void qol_timer_reset(QOL_Timer *timer);
         bool need_rebuild = false;
         if (stat(out, &out_attr) != 0) {
             need_rebuild = true;
-        } else if (difftime(src_attr.st_mtime, out_attr.st_mtime) > 0) {
+        } else if (qol_is_stat_newer(&src_attr, &out_attr)) {
             need_rebuild = true;
         }
 
@@ -1899,7 +2224,7 @@ QOLDEF void qol_timer_reset(QOL_Timer *timer);
         bool need_rebuild = false;
         if (stat(out, &out_attr) != 0) {
             need_rebuild = true;
-        } else if (difftime(src_attr.st_mtime, out_attr.st_mtime) > 0) {
+        } else if (qol_is_stat_newer(&src_attr, &out_attr)) {
             need_rebuild = true;
         }
 
@@ -1911,8 +2236,14 @@ QOLDEF void qol_timer_reset(QOL_Timer *timer);
             const char *dep_file = va_arg(args, const char*); // Get first dependency
             // Iterate through all dependencies until NULL terminator
             while (dep_file != NULL) {
-                // Check if this dependency is newer than output
-                if (qol_is_path1_modified_after_path2(dep_file, out)) {
+                // Skip dependencies that cannot be stat'd. Unlike a missing output,
+                // a missing dependency will never be "created" by the rebuild, so
+                // counting it as stale would make the rebuild/restart loop forever.
+                struct stat dep_attr;
+                if (stat(dep_file, &dep_attr) != 0) {
+                    qol_log(QOL_LOG_WARN, "Ignoring missing dependency `%s`.\n", dep_file);
+                } else if (qol_is_path1_modified_after_path2(dep_file, out)) {
+                    // Check if this dependency is newer than output
                     qol_log(QOL_LOG_DIAG, "Dependency %s is newer than binary, rebuild needed\n", dep_file);
                     need_rebuild = true;
                     // Don't break - continue checking all dependencies for complete logging
@@ -2022,7 +2353,7 @@ QOLDEF void qol_timer_reset(QOL_Timer *timer);
                                           sizeof(win32ErrMsg), NULL);
 
         if (errMsgSize == 0) {
-            if (GetLastError() != ERRO_MR_MID_NOT_FOUND) {
+            if (GetLastError() != ERROR_MR_MID_NOT_FOUND) {
                 if (snprintf(win32ErrMsg, sizeof(win32ErrMsg), "Could not get error message for 0x%lX", err) > 0) {
                     QOL_MUTEX_UNLOCK(qol_win32_err_mutex);
                     return (char *)&win32ErrMsg;
@@ -2053,9 +2384,9 @@ QOLDEF void qol_timer_reset(QOL_Timer *timer);
     QOLDEF void qol_cmd_log(QOL_Cmd* cmd) {
         if (!cmd || !cmd->data || cmd->len == 0) return;
 
-        // TODO: instead of printing the full command every time, only print a short variant? Basically this 
+        // TODO: instead of printing the full command every time, only print a short variant? Basically this
         //       `cc -O3 -Wall -Wextra -I./libs/raylib-5.5_macos/include -c main.c -o out/main.o`
-        //       would be transformed into something like `cc ... -c main.c -o out/main.o` or more UNIX 
+        //       would be transformed into something like `cc ... -c main.c -o out/main.o` or more UNIX
         //       Makefile like into `CC main.c`.
 
         char command[QOL_EXEC_BUFFER_SIZE] = {0};
@@ -2078,7 +2409,7 @@ QOLDEF void qol_timer_reset(QOL_Timer *timer);
         }
         command[sizeof(command) - 1] = '\0'; // Ensure null termination
         if (truncated) {
-            qol_log(QOL_LOG_WARN, "Command truncated (exceeds %zu bytes): %s...\n", QOL_EXEC_BUFFER_SIZE - 1, command);
+            qol_log(QOL_LOG_WARN, "Command truncated (exceeds %d bytes): %s...\n", QOL_EXEC_BUFFER_SIZE - 1, command);
         }
         qol_log(QOL_LOG_EXEC, "%s\n", command);
     }
@@ -2130,7 +2461,7 @@ QOLDEF void qol_timer_reset(QOL_Timer *timer);
         }
         cmdline[sizeof(cmdline) - 1] = '\0'; // Ensure null termination
         if (truncated) {
-            qol_log(QOL_LOG_ERRO, "Command line truncated (exceeds %zu bytes), command execution may fail\n", QOL_EXEC_BUFFER_SIZE - 1);
+            qol_log(QOL_LOG_ERRO, "Command line truncated (exceeds %d bytes), command execution may fail\n", QOL_EXEC_BUFFER_SIZE - 1);
             return QOL_INVALID_PROC;
         }
 
@@ -2248,6 +2579,30 @@ QOLDEF void qol_timer_reset(QOL_Timer *timer);
         return all_success;
     }
 
+    QOLDEF bool qol_run_parallel_impl(QOL_Cmd *cmds, size_t count, bool always) {
+        if (!cmds || count == 0) return true;
+
+        QOL_Procs procs = {0};
+        bool ok = true;
+        for (size_t i = 0; i < count; i++) {
+            cmds[i].async = true;
+            QOL_RunOptions opts = {.procs = &procs};
+            bool result = always ? qol_run_always_impl(&cmds[i], opts)
+                                 : qol_run_impl(&cmds[i], opts);
+            if (!result) ok = false;
+        }
+        if (!qol_procs_wait(&procs)) ok = false;
+        return ok;
+    }
+
+    QOLDEF bool qol_run_parallel(QOL_Cmd *cmds, size_t count) {
+        return qol_run_parallel_impl(cmds, count, false);
+    }
+
+    QOLDEF bool qol_run_parallel_always(QOL_Cmd *cmds, size_t count) {
+        return qol_run_parallel_impl(cmds, count, true);
+    }
+
     QOLDEF bool qol_run_impl(QOL_Cmd* config, QOL_RunOptions opts) {
         if (!config || !config->data || config->len == 0) {
             qol_log(QOL_LOG_ERRO, "Invalid build configuration\n");
@@ -2259,14 +2614,15 @@ QOLDEF void qol_timer_reset(QOL_Timer *timer);
         const char *output = qol_cmd_get_output(config);
 
         if (!source || !output) {
-            qol_log(QOL_LOG_ERRO, "Could not extract source or output from command\n");
-            qol_release(config);
-            return false;
+            qol_log(QOL_LOG_DIAG, "Could not extract source or output from command. Run the command anyway.\n");
+            // TODO: should we rather exit with false and do something like this?
+            // if (opts.cmd) return qol_run_always_impl(config, opts);
+            return qol_run_always_impl(config, opts);
         }
 
         qol_ensure_dir_for_file(output);
 
-        if (!qol_is_path1_modified_after_path2(source, output)) {
+        if (!qol_is_target_out_of_date(source, output)) {
             qol_log(QOL_LOG_DIAG, "Up to date: %s\n", output);
             qol_release(config);
             return true;
@@ -2282,28 +2638,23 @@ QOLDEF void qol_timer_reset(QOL_Timer *timer);
             return false;
         }
 
-        QOL_Proc proc;
+        QOL_Proc proc = qol_cmd_execute_async(config);
+        if (proc == QOL_INVALID_PROC) {
+            qol_release(config);
+            return false;
+        }
+
         if (opts.procs) {
-            proc = qol_cmd_execute_async(config);
-            if (proc == QOL_INVALID_PROC) {
-                qol_release(config);
-                return false;
-            }
-            if (opts.procs) {
-                qol_push(opts.procs, proc);
-            }
+            // Async mode: hand the process handle to the caller for later qol_procs_wait()
+            qol_push(opts.procs, proc);
             qol_release(config);
             return true;
-        } else {
-            proc = qol_cmd_execute_async(config);
-            if (proc == QOL_INVALID_PROC) {
-                qol_release(config);
-                return false;
-            }
-            bool success = qol_proc_wait(proc);
-            qol_release(config);
-            return success;
         }
+
+        // Sync mode: wait for the process to finish before returning
+        bool success = qol_proc_wait(proc);
+        qol_release(config);
+        return success;
     }
 
     //////////////////////////////////////////////////
@@ -2328,8 +2679,11 @@ QOLDEF void qol_timer_reset(QOL_Timer *timer);
 
     QOLDEF void *qol_temp_alloc(size_t size) {
         qol_init_mutexes();
+        // Round up to 16 bytes so returned pointers are suitably aligned for any type
+        if (size > (size_t)-1 - 15) return NULL; // Overflow guard
+        size = (size + 15) & ~(size_t)15;
         QOL_MUTEX_LOCK(qol_temp_alloc_mutex);
-        if (qol_temp_size + size > QOL_TEMP_CAPACITY) {
+        if (size > QOL_TEMP_CAPACITY - qol_temp_size) {
             QOL_MUTEX_UNLOCK(qol_temp_alloc_mutex);
             return NULL;
         }
@@ -2381,6 +2735,23 @@ QOLDEF void qol_timer_reset(QOL_Timer *timer);
         QOL_MUTEX_LOCK(qol_temp_alloc_mutex);
         qol_temp_size = checkpoint;
         QOL_MUTEX_UNLOCK(qol_temp_alloc_mutex);
+    }
+
+    //////////////////////////////////////////////////
+    /// AUTO_FREE ////////////////////////////////////
+    //////////////////////////////////////////////////
+
+    // Generic cleanup function that works with any pointer type.
+    // Uses a union to allow type-punning for the cleanup attribute's strict type checking.
+    // The cleanup attribute passes the address of the variable, which we cast to void**.
+    static inline void _qol_auto_free_impl(void *p) {
+        // Cast the void* to void** to access the pointer value
+        void **ptr = (void **)p;
+        if (ptr && *ptr) {
+            qol_diag("Auto-free: freeing memory at %p\n", *ptr);
+            free(*ptr);
+            *ptr = NULL;
+        }
     }
 
     //////////////////////////////////////////////////
@@ -3215,6 +3586,91 @@ QOLDEF void qol_timer_reset(QOL_Timer *timer);
 #endif
     }
 
+    QOLDEF char *qol_path_dir(const char *path) {
+        if (!path || !*path) return strdup(".");
+
+        char *copy = strdup(path);
+        if (!copy) return NULL;
+
+        char *slash = strrchr(copy, '/');
+#ifdef WINDOWS
+        char *backslash = strrchr(copy, '\\');
+        if (backslash && (!slash || backslash > slash)) slash = backslash;
+#endif
+        if (!slash) {
+            free(copy);
+            return strdup(".");
+        }
+
+        if (slash == copy) {
+            slash[1] = '\0';
+        } else if (slash == copy + 2 && copy[1] == ':') {
+            slash[1] = '\0';
+        } else {
+            *slash = '\0';
+        }
+
+        return copy;
+    }
+
+    QOLDEF char *qol_path_join2(const char *a, const char *b) {
+        if (!a) a = "";
+        if (!b) b = "";
+
+#ifdef WINDOWS
+        const char *seps = "/\\";
+        const char sep = '\\';
+#else
+        const char *seps = "/";
+        const char sep = '/';
+#endif
+        size_t len_a = strlen(a);
+        size_t len_b = strlen(b);
+
+        while (len_b > 0 && strchr(seps, b[0])) {
+            b++;
+            len_b--;
+        }
+
+        bool need_sep = len_a > 0 && len_b > 0 && !strchr(seps, a[len_a - 1]);
+        size_t total = len_a + len_b + (need_sep ? 1 : 0) + 1;
+
+        char *result = (char *)malloc(total);
+        if (!result) return NULL;
+
+        size_t pos = 0;
+        if (len_a > 0) {
+            memcpy(result, a, len_a);
+            pos = len_a;
+        }
+        if (need_sep) result[pos++] = sep;
+        if (len_b > 0) {
+            memcpy(result + pos, b, len_b);
+            pos += len_b;
+        }
+        result[pos] = '\0';
+        return result;
+    }
+
+    QOLDEF char *qol_path_join_impl(const char *first, ...) {
+        char *result = first ? strdup(first) : strdup(".");
+        if (!result) return NULL;
+
+        va_list args;
+        va_start(args, first);
+        for (const char *part = va_arg(args, const char *); part != NULL; part = va_arg(args, const char *)) {
+            char *next = qol_path_join2(result, part);
+            free(result);
+            if (!next) {
+                va_end(args);
+                return NULL;
+            }
+            result = next;
+        }
+        va_end(args);
+        return result;
+    }
+
     QOLDEF bool qol_rename(const char *old_path, const char *new_path) {
         qol_log(QOL_LOG_INFO, "renaming %s -> %s\n", old_path, new_path);
 #ifdef WINDOWS
@@ -3297,7 +3753,7 @@ QOLDEF void qol_timer_reset(QOL_Timer *timer);
         HANDLE output_path_fd = CreateFile(output_path, GENERIC_READ, 0, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_READONLY, NULL);
         if (output_path_fd == INVALID_HANDLE_VALUE) {
             // Output doesn't exist: rebuild needed
-            if (GetLastError() == ERRO_FILE_NOT_FOUND) return 1;
+            if (GetLastError() == ERROR_FILE_NOT_FOUND) return 1;
             qol_log(QOL_LOG_ERRO, "Could not open file %s: %s\n", output_path, qol_win32_error_message(GetLastError()));
             return -1;
         }
@@ -3342,7 +3798,7 @@ QOLDEF void qol_timer_reset(QOL_Timer *timer);
             qol_log(QOL_LOG_ERRO, "could not stat %s: %s\n", output_path, strerror(errno));
             return -1;
         }
-        int output_path_time = statbuf.st_mtime; // Modification time (seconds since epoch)
+        time_t output_path_time = statbuf.st_mtime; // Modification time (seconds since epoch)
 
         // Check each input file: if any is newer than output, rebuild needed
         for (size_t i = 0; i < input_paths_count; ++i) {
@@ -3351,7 +3807,7 @@ QOLDEF void qol_timer_reset(QOL_Timer *timer);
                 qol_log(QOL_LOG_ERRO, "could not stat %s: %s\n", input_path, strerror(errno));
                 return -1;
             }
-            int input_path_time = statbuf.st_mtime;
+            time_t input_path_time = statbuf.st_mtime;
             // Simple integer comparison: newer files have larger timestamps
             if (input_path_time > output_path_time) return 1;
         }
@@ -3379,8 +3835,9 @@ QOLDEF void qol_timer_reset(QOL_Timer *timer);
     }
 
     QOLDEF bool qol_hm_keys_equal(void* key1, void* key2) {
-        size_t key_size = strlen(key1) + 1;
-        return memcmp(key1, key2, key_size) == 0;
+        // strcmp stops at the first difference or null terminator, so it never
+        // reads past the end of the shorter key (unlike a fixed-size memcmp).
+        return strcmp((const char*)key1, (const char*)key2) == 0;
     }
 
     QOLDEF QOL_HashMap* qol_hm_create() {
@@ -3477,9 +3934,16 @@ QOLDEF void qol_timer_reset(QOL_Timer *timer);
         size_t hash = qol_hm_hash(key, key_size, hm->capacity);
         size_t index = hash;
 
+        // Track the first tombstone we pass, so deleted slots get reused on insert
+        // (otherwise the table slowly fills with unusable DELETED entries)
+        size_t first_tombstone = (size_t)-1;
+
         // Linear probing: Handle collisions by checking next bucket
         // Continue until we find empty slot or matching key
         while (hm->buckets[index].state != QOL_HM_EMPTY) {
+            if (hm->buckets[index].state == QOL_HM_DELETED && first_tombstone == (size_t)-1) {
+                first_tombstone = index;
+            }
             // Check if this bucket contains our key (collision resolution)
             if (hm->buckets[index].state == QOL_HM_USED && qol_hm_keys_equal(hm->buckets[index].key, key)) {
                 qol_log(QOL_LOG_DIAG, "Updating entry for key: %s\n", (const char*)key);
@@ -3501,10 +3965,18 @@ QOLDEF void qol_timer_reset(QOL_Timer *timer);
             // Collision: Move to next bucket (wrap around if needed)
             index = (index + 1) % hm->capacity;
             if (index == hash) {
-                // Wrapped all the way around: table is full (shouldn't happen with proper resizing)
-                qol_log(QOL_LOG_ERRO, "Hashmap table is full\n");
-                return;
+                // Wrapped all the way around without an EMPTY slot
+                if (first_tombstone == (size_t)-1) {
+                    qol_log(QOL_LOG_ERRO, "Hashmap table is full\n");
+                    return;
+                }
+                break; // A tombstone is available for reuse below
             }
+        }
+
+        // Prefer reusing a tombstone over consuming a fresh empty slot
+        if (first_tombstone != (size_t)-1) {
+            index = first_tombstone;
         }
 
         // Found empty or deleted slot: Insert new entry
@@ -3665,17 +4137,12 @@ QOLDEF void qol_timer_reset(QOL_Timer *timer);
         qol_test_suite.failed = 0;
         QOL_MUTEX_UNLOCK(qol_test_mutex);
 
-        // Find the longest test name for alignment
-        QOL_MUTEX_LOCK(qol_test_mutex);
-        size_t max_name_len = 0;
-        for (size_t i = 0; i < test_count; i++) {
-            size_t len = strlen(qol_test_suite.tests[i].name);
-            if (len > max_name_len) max_name_len = len;
-        }
-        QOL_MUTEX_UNLOCK(qol_test_mutex);
-
         const size_t target_width = 60;
         const char *prefix = "Testcase: ";
+
+        // Set to true for classic three-dot output ("name ... OK") instead of
+        // aligned columns of dots.
+        bool legacy = false;
 
         for (size_t i = 0; i < test_count; i++) {
             QOL_MUTEX_LOCK(qol_test_mutex);
@@ -3686,22 +4153,21 @@ QOLDEF void qol_timer_reset(QOL_Timer *timer);
             qol_test_failure_msg[0] = '\0'; // Reset failure message
             QOL_MUTEX_UNLOCK(qol_test_mutex);
 
-            // Calculate dots needed to reach alignment point
+            // Calculate dots needed to reach alignment point.
+            // Use signed math so names longer than the target width can't
+            // underflow into a huge unsigned count (previously looped ~forever).
             size_t name_len = strlen(test->name);
             size_t total_prefix = strlen(prefix) + name_len;
-            size_t space_needed = (target_width - total_prefix);
-            size_t dots_needed = space_needed;
+            size_t dots_needed = (total_prefix < target_width) ? (target_width - total_prefix) : 3;
 
-            if (qol_logger_color) qol_log(QOL_LOG_HINT, "%s%s ", prefix, test->name);
-            if (!qol_logger_color) qol_log(QOL_LOG_HINT, "%s%s ", prefix, test->name);
+            qol_log(QOL_LOG_HINT, "%s%s ", prefix, test->name);
 
-            // Print dots for alignment (using thread-safe printf)
+            // Print dots for alignment (stderr, same stream as the logger, so
+            // the name, dots and result stay on one line instead of interleaving)
             for (size_t j = 0; j < dots_needed; j++) {
-                // TODO: if the line to print is longer then the needed dots, its
-                //       ending up in a inf loop.
-                // QUICK FIX: only print N dots like in legacy unix systems.
-                if (qol_logger_color) printf(QOL_FG_BBLACK "." QOL_RESET);
-                if (!qol_logger_color) printf(".");
+                if (legacy && j == 3) break;
+                if (qol_logger_color) fprintf(stderr, QOL_FG_BBLACK "." QOL_RESET);
+                else fprintf(stderr, ".");
             }
 
             // Run the test
@@ -3712,15 +4178,15 @@ QOLDEF void qol_timer_reset(QOL_Timer *timer);
             QOL_MUTEX_LOCK(qol_test_mutex);
             const char *failure_msg = qol_test_failure_msg;
             if (failed) {
-                if (qol_logger_color) printf(QOL_FG_RED" [FAILED]"QOL_RESET"\n");
-                if (!qol_logger_color) printf(" [FAILED]\n");
+                if (qol_logger_color) fprintf(stderr, QOL_FG_RED" %s"QOL_RESET"\n", (legacy ? "FAIL" : "[FAIL]"));
+                else fprintf(stderr, " %s\n", (legacy ? "FAIL" : "[FAILED]"));
                 if (failure_msg[0] != '\0') {
-                    printf("  %s\n", failure_msg);
+                    fprintf(stderr, "  %s\n", failure_msg);
                 }
                 qol_test_suite.failed++;
             } else {
-                if (qol_logger_color) printf(QOL_FG_GREEN" [OK]"QOL_RESET"\n");
-                if (!qol_logger_color) printf(" [OK]\n");
+                if (qol_logger_color) fprintf(stderr, QOL_FG_GREEN" %s"QOL_RESET"\n", (legacy ? "OK" : "[OK]"));
+                else fprintf(stderr, " %s\n", (legacy ? "OK" : "[OK]"));
                 qol_test_suite.passed++;
             }
             QOL_MUTEX_UNLOCK(qol_test_mutex);
@@ -3740,6 +4206,22 @@ QOLDEF void qol_timer_reset(QOL_Timer *timer);
         }
 
         return failed > 0 ? 1 : 0;
+    }
+
+    QOLDEF void qol_test_print_summary(void) {
+        qol_init_mutexes();
+        QOL_MUTEX_LOCK(qol_test_mutex);
+        size_t total = qol_test_suite.count;
+        size_t passed = qol_test_suite.passed;
+        size_t failed = qol_test_suite.failed;
+        QOL_MUTEX_UNLOCK(qol_test_mutex);
+
+        if (qol_logger_color) {
+            qol_log(QOL_LOG_HINT, "Total: " QOL_FG_YELLOW "%zu" QOL_RESET ", Passed: " QOL_FG_GREEN "%zu" QOL_RESET
+                    ", Failed: " QOL_FG_RED "%zu" QOL_RESET "\n", total, passed, failed);
+        } else {
+            qol_log(QOL_LOG_INFO, "Total: %zu, Passed: %zu, Failed: %zu\n", total, passed, failed);
+        }
     }
 
     //////////////////////////////////////////////////
@@ -3858,10 +4340,16 @@ QOLDEF void qol_timer_reset(QOL_Timer *timer);
     #define auto_rebuild            qol_auto_rebuild
     #define auto_rebuild_plus       qol_auto_rebuild_plus
     #define get_filename_no_ext     qol_get_filename_no_ext
+    #define is_stat_newer           qol_is_stat_newer
+    #define is_target_out_of_date   qol_is_target_out_of_date
+    #define is_path1_modified_after_path2 qol_is_path1_modified_after_path2
     #define default_compiler_flags  qol_default_compiler_flags
+    #define default_c_build_extended qol_default_c_build_extended
     #define default_c_build         qol_default_c_build
     #define run                     qol_run
     #define run_always              qol_run_always
+    #define run_parallel            qol_run_parallel
+    #define run_parallel_always     qol_run_parallel_always
     #define proc_wait               qol_proc_wait
     #define procs_wait              qol_procs_wait
     #define Cmd                     QOL_Cmd
@@ -3879,6 +4367,26 @@ QOLDEF void qol_timer_reset(QOL_Timer *timer);
     #define back                    qol_back
     #define swap                    qol_swap
     #define list                    qol_list
+    #define stack                   qol_stack
+    #define stack_push              qol_stack_push
+    #define stack_pop               qol_stack_pop
+    #define stack_top               qol_stack_top
+    #define stack_empty             qol_stack_empty
+    #define stack_release           qol_stack_release
+    #define queue                   qol_queue
+    #define queue_push              qol_queue_push
+    #define queue_pop               qol_queue_pop
+    #define queue_len               qol_queue_len
+    #define queue_empty             qol_queue_empty
+    #define queue_release           qol_queue_release
+    #define ring                    qol_ring
+    #define ring_init               qol_ring_init
+    #define ring_free               qol_ring_free
+    #define ring_push               qol_ring_push
+    #define ring_pop                qol_ring_pop
+    #define ring_empty              qol_ring_empty
+    #define ring_full               qol_ring_full
+    #define ring_clear              qol_ring_clear
 
     // FILE_OPS
     #define String                  QOL_String
@@ -3896,6 +4404,9 @@ QOLDEF void qol_timer_reset(QOL_Timer *timer);
     #define get_files_in_dir        qol_get_files_in_dir
     #define release_string          qol_release_string
     #define path_name               qol_path_name
+    #define path_dir                qol_path_dir
+    #define path_join               qol_path_join
+    #define path_join2              qol_path_join2
     #define rename                  qol_rename
     #define get_current_dir_temp    qol_get_current_dir_temp
     #define set_current_dir         qol_set_current_dir
@@ -3922,6 +4433,9 @@ QOLDEF void qol_timer_reset(QOL_Timer *timer);
     #define temp_reset              qol_temp_reset
     #define temp_save               qol_temp_save
     #define temp_rewind             qol_temp_rewind
+
+    // AUTO_FREE
+    #define AUTO_FREE               QOL_AUTO_FREE
 
     // HASHMAP
     #define HashMap                 QOL_HashMap
