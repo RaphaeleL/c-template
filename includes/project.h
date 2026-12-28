@@ -8,6 +8,6 @@
 // module
 //       or just general project-wide definitions
 
-void print_usage(const char *prog_name);
+void print_usage(const char* prog_name);
 
 #endif // PROJECT_H

@@ -1,7 +1,58 @@
-BasedOnStyle: LLVM
-IndentWidth: 4
-UseTab: Never
-ColumnLimit: 100
-BreakBeforeBraces: Linux
-AllowShortIfStatementsOnASingleLine: false
+# https://clang.llvm.org/docs/ClangFormatStyleOptions.html
 
+BasedOnStyle: LLVM                                  # Use LLVM as the base coding style; all explicitly configured options override its defaults.
+Language: Cpp                                       # Apply these formatting rules specifically to C++ files.
+
+# Indentation and line length
+IndentWidth: 4                                      # Use four spaces for each indentation level.
+TabWidth: 4                                         # Treat each tab character as four columns wide.
+UseTab: Never                                       # Never use tab characters; always use spaces for indentation.
+ColumnLimit: 200                                    # Try to wrap lines exceeding 200 columns; set to 0 to disable the limit.
+
+# Braces, pointers and references
+BreakBeforeBraces: Attach                           # Keep opening braces on the same line as declarations and statements.
+PointerAlignment: Left                              # Place the pointer '*' next to the type (e.g. int* ptr).
+ReferenceAlignment: Left                            # Place the reference '&' next to the type (e.g. int& ref).
+DerivePointerAlignment: false                       # Do not infer pointer alignment from existing source code; always use PointerAlignment.
+
+# Short functions, blocks and statements
+AllowShortFunctionsOnASingleLine: Empty             # Keep empty functions on one line; format non-empty functions across multiple lines.
+AllowShortBlocksOnASingleLine: Empty                # Keep empty blocks on one line; format non-empty blocks across multiple lines.
+AllowShortCaseLabelsOnASingleLine: true             # Allow short case labels and their associated statements on one line.
+AllowShortEnumsOnASingleLine: true                  # Allow short enumerations to be written on a single line.
+AllowShortLambdasOnASingleLine: None                # Never keep lambda expressions on a single line.
+AllowShortIfStatementsOnASingleLine: AllIfsAndElse  # Keep only empty if statements on a single line; expand all other if statements.
+AllowShortLoopsOnASingleLine: true                  # Allow short loop statements to be written on a single line.
+
+# Alignment
+AlignAfterOpenBracket: Align                        # Align continuation lines with the first argument after an opening bracket.
+AlignConsecutiveDeclarations:                       # Configure alignment of consecutive variable and declaration statements.
+  Enabled: false                                    # Do not vertically align consecutive declarations.
+AlignConsecutiveMacros: true                        # Vertically align consecutive macro definitions.
+AlignOperands: Align                                # Align continuation lines of binary and ternary expressions with their operands.
+AlignConsecutiveAssignments:                        # Configure alignment of consecutive assignment operators.
+  Enabled: true                                     # Vertically align consecutive assignment operators (=).
+  AcrossEmptyLines: false                           # Do not align assignments separated by empty lines.
+  AcrossComments: false                             # Do not align assignments separated by comments.
+
+# Namespaces and access modifiers
+NamespaceIndentation: None                          # Do not add indentation inside namespaces.
+AccessModifierOffset: -4                            # Indent access specifiers (public, protected, private) four spaces less than class members.
+IndentAccessModifiers: false                        # Do not indent access specifiers independently of the class indentation.
+
+# Include directives
+IncludeBlocks: Regroup                              # Merge include blocks and regroup them according to their include categories.
+IncludeCategories:                                  # Define the order and grouping of include directives.
+  - Regex: '^".*"'                                  # Match quoted includes, typically project-local headers.
+    Priority: 1                                     # Place project-local headers in the first include group.
+  - Regex: '^<.*>'                                  # Match angle-bracket includes, typically standard library and system headers.
+    Priority: 2                                     # Place system and standard library headers in the second include group.
+SortIncludes: CaseSensitive                         # Sort include directives alphabetically, respecting uppercase and lowercase characters.
+
+# Operators and expressions
+BreakBeforeBinaryOperators: None                    # Keep binary operators at the end of the preceding line when expressions wrap.
+BreakBeforeTernaryOperators: true                   # Place ternary operators (? and :) at the beginning of continuation lines.
+SpaceAfterCStyleCast: false                         # Do not insert a space between a C-style cast and its operand.
+SpaceBeforeAssignmentOperators: true                # Insert spaces around assignment operators (e.g. a = b).
+SpaceInEmptyParentheses: false                      # Do not insert spaces inside empty parentheses (e.g. foo()).
+SpaceBeforeParens: ControlStatements                # Insert a space before control statement parentheses (if (x), while (x)); leave function calls unchanged.
